@@ -1,0 +1,22 @@
+{
+  "timestamp": "2026-11-22T08:56:53.996094+00:00",
+  "model": "llama3.2",
+  "provider": "ollama",
+  "total_time_s": 145.50899040000013,
+  "llm_time_s": 145.40373950000026,
+  "cpu_db_time_s": 0.10525089999987358,
+  "llm_call_count": 6,
+  "timings": {
+    "Node 1: understand_issue (LLM)": 32.88525989999994,
+    "Node 2: initial_retrieval (DB)": 0.02510279999978593,
+    "Node 3: analyze_evidence (LLM)": 20.81731220000006,
+    "Node 4: multi_hop_retrieval (DB)": 0.027794900000117195,
+    "Node 5: root_cause (LLM)": 36.39156509999998,
+    "Node 6: validate_evidence (CPU)": 0.00038749999998799467,
+    "Node 7: generate_solution (LLM)": 47.77461990000006,
+    "Node 8: generate_patch (LLM)": 3.680000008898787e-05,
+    "Node 9: validate_patch (CPU)": 0.00012089999995623657,
+    "Node 11: generate_tests (LLM)": 7.534945600000128,
+    "Node 12: finalize_output (DB)": 0.051844800000026225
+  }
+}

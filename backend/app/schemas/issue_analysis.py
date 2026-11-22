@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Any
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class ActionRecommendationResponse(BaseModel):
     id: int
@@ -20,15 +20,17 @@ class IssueAnalysisResponse(BaseModel):
     priority: str
     confidence: float
     model_version: str
+    triage_source: str | None = Field(default="ai_langgraph")
+    field_provenance: dict[str, str] = Field(default_factory=dict)
     root_cause_hypothesis: str | None = None
     error_type: str | None = None
     stack_trace_detected: bool = False
     reproduction_steps_detected: bool = False
     extracted_stack_trace: str | None = None
-    affected_components: list[Any] = []
-    issue_facts: list[dict[str, Any]] = []
-    repository_evidence: list[dict[str, Any]] = []
-    assumptions: list[str] = []
+    affected_components: list[Any] = Field(default_factory=list)
+    issue_facts: list[dict[str, Any]] = Field(default_factory=list)
+    repository_evidence: list[dict[str, Any]] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
     priority_rationale: str | None = None
     repository_index_status: str | None = None
     repository_indexed_at: datetime | None = None
@@ -38,8 +40,58 @@ class IssueAnalysisResponse(BaseModel):
     proposed_code_patch: str | None = None
     verification_test_code: str | None = None
     patch_explanation: str | None = None
+    solution_summary: str | None = None
+    implementation_steps: list[str] = Field(default_factory=list)
+
+    # Evidence Breakdown (4-Way Separation)
+    reporter_claims: list[dict[str, Any]] = Field(default_factory=list)
+    repository_facts: list[dict[str, Any]] = Field(default_factory=list)
+    ai_hypotheses: list[str] = Field(default_factory=list)
+    unknowns: list[str] = Field(default_factory=list)
 
     analyzed_at: datetime
-    recommendations: list[ActionRecommendationResponse] = []
+    recommendations: list[ActionRecommendationResponse] = Field(default_factory=list)
+
+    @field_validator("field_provenance", mode="before")
+    @classmethod
+    def validate_field_provenance(cls, v: Any) -> dict[str, str]:
+        if v is None:
+            return {}
+        if isinstance(v, dict):
+            return {str(k): str(val) for k, val in v.items()}
+        return {}
+
+    @field_validator("triage_source", mode="before")
+    @classmethod
+    def validate_triage_source(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        return str(v)
+
+    @field_validator(
+        "affected_components",
+        "issue_facts",
+        "repository_evidence",
+        "assumptions",
+        "implementation_steps",
+        "reporter_claims",
+        "repository_facts",
+        "ai_hypotheses",
+        "unknowns",
+        "recommendations",
+        mode="before",
+    )
+    @classmethod
+    def validate_list_fields(cls, v: Any) -> list:
+        if v is None:
+            return []
+        return v if isinstance(v, list) else [v]
+
+    @field_validator("stack_trace_detected", "reproduction_steps_detected", mode="before")
+    @classmethod
+    def validate_bool_fields(cls, v: Any) -> bool:
+        if v is None:
+            return False
+        return bool(v)
 
     model_config = ConfigDict(from_attributes=True)

@@ -1,0 +1,749 @@
+{
+  "timestamp": "2026-11-12T18:00:34.441214+00:00",
+  "environment": {
+    "python": "3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]",
+    "primary_llm_provider": "ollama",
+    "ollama_model": "llama3.2",
+    "embedding_provider": "local"
+  },
+  "chatbot_queries": [
+    {
+      "case_id": "CHAT-01",
+      "repository_id": 1,
+      "query": "How are agentic workflows configured or compiled?",
+      "expected": "References to .github/agentics or .github/aw workflows",
+      "actual_answer_preview": "Agentic Workflows Configuration and Compilation\n=====================================================\n\nAgentic workflows are configured using the `gh aw` CLI extension. The configuration process invol...",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/aw/upgrade-agentic-workflows.md (L1-60)",
+        ".github/agents/agentic-workflows.md (L1-60)",
+        ".github/agents/agentic-workflows.md (L201-249)",
+        ".github/agents/agentic-workflows.md (L51-110)"
+      ],
+      "latency_seconds": 10.18,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CHAT-02",
+      "repository_id": 1,
+      "query": "What is the nightly mcp stress test configuration?",
+      "expected": "References to nightly-mcp-stress-test.md",
+      "actual_answer_preview": "The nightly MCP Stress Test configuration can be found in the `.github/agentics/nightly-mcp-stress-test.md` file.\n\n**Configuration Details**\n\n* **Startup Timeout**: 60s (lines 301-360)\n* **Tool Timeou...",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/agentics/nightly-mcp-stress-test.md (L351-410)",
+        ".github/agentics/nightly-mcp-stress-test.md (L1-60)",
+        ".github/agentics/nightly-mcp-stress-test.md (L301-360)",
+        ".github/agentics/nightly-mcp-stress-test.md (L501-517)"
+      ],
+      "latency_seconds": 4.74,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CHAT-03",
+      "repository_id": 7,
+      "query": "How is dependabot configured in this repository?",
+      "expected": "References to .github/dependabot.yml with pip/github-actions",
+      "actual_answer_preview": "**Dependabot Configuration**\n\nThe Dependabot configuration for this repository is defined in `.github/dependabot.yml` at lines 1-33.\n\nAccording to this file, Dependabot is configured to:\n\n* Update pac...",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/workflows/guard-dependencies.yml (L1-53)",
+        "issues/15969.md (L26-39)",
+        ".github/dependabot.yml (L1-33)",
+        ".github/workflows/pre-commit.yml (L1-60)"
+      ],
+      "latency_seconds": 4.42,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CHAT-04",
+      "repository_id": 7,
+      "query": "What does the smokeshow workflow do?",
+      "expected": "References to .github/workflows/smokeshow.yml coverage report",
+      "actual_answer_preview": "The `smokeshow.yml` workflow in FastAPI's `.github/workflows/smokeshow.yml` file is responsible for running tests and generating documentation.\n\nUpon completion of a workflow run, it performs the foll...",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/workflows/guard-dependencies.yml (L1-53)",
+        ".github/workflows/test-redistribute.yml (L51-62)",
+        ".github/workflows/smokeshow.yml (L1-59)",
+        ".github/workflows/build-docs.yml (L101-129)"
+      ],
+      "latency_seconds": 7.94,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CHAT-05",
+      "repository_id": 1,
+      "query": "What is configured in the devcontainer?",
+      "expected": "References to .devcontainer/devcontainer.json",
+      "actual_answer_preview": "Insufficient evidence to determine what is configured in the devcontainer. The provided code snippets do not mention devcontainers or their configuration.",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/aw/debug-agentic-workflow.md (L51-110)",
+        ".github/aw/update-agentic-workflow.md (L51-110)",
+        ".github/agentics/large-payload-tester.md (L1-60)",
+        ".github/aw/update-agentic-workflow.md (L101-113)"
+      ],
+      "latency_seconds": 2.21,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CHAT-06",
+      "repository_id": 8,
+      "query": "What tools or topics are covered in reverse engineering?",
+      "expected": "References to reverse engineering resources",
+      "actual_answer_preview": "**Reverse Engineering Tools and Topics**\n\nThe following tools and topics are covered in reverse engineering:\n\n* **REA (Reverse Engineer Anything)**: an open-source MCP server and CLI that lets coding ...",
+      "evidence_sufficient": true,
+      "citations": [
+        "issues/9.md (L67-71)",
+        "README.md (L1-60)",
+        "README.md (L151-210)",
+        "issues/9.md (L24-28)"
+      ],
+      "latency_seconds": 10.8,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CHAT-07",
+      "repository_id": 7,
+      "query": "How does APIRouter handle websocket routes in fastapi/routing.py?",
+      "expected": "Negative/missing evidence admission (since fastapi/*.py was excluded by 150 file limit)",
+      "actual_answer_preview": "The `APIRouter` handles WebSocket routes in `fastapi/routing.py`. However, there is no direct information on how it specifically handles WebSocket routes.\n\nThe provided evidence does not mention WebSo...",
+      "evidence_sufficient": true,
+      "citations": [
+        "issues/16244.md (L26-63)",
+        "issues/16301.md (L16-45)",
+        "issues/16301.md (L12-14)",
+        "issues/15974.md (L22-58)"
+      ],
+      "latency_seconds": 5.55,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "CHAT-08",
+      "repository_id": 1,
+      "query": "How does the quantum zk-snark encryption function work?",
+      "expected": "Evidence insufficient / code does not exist admission",
+      "actual_answer_preview": "I'm sorry, but I couldn't find any information on how the quantum zk-snark encryption function works in the provided code evidence.\n\nThe code evidence includes documentation for GitHub Agentic Workflo...",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/agents/agentic-workflows.md (L151-210)",
+        ".github/agents/agentic-workflows.md (L1-60)",
+        ".github/aw/upgrade-agentic-workflows.md (L151-210)",
+        ".github/workflows/daily-compliance-checker.md (L451-487)"
+      ],
+      "latency_seconds": 3.53,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "CHAT-09",
+      "repository_id": 7,
+      "query": "What documentation translations are available in docs/de?",
+      "expected": "References to German docs in docs/de/",
+      "actual_answer_preview": "Unfortunately, the provided evidence does not contain information about available documentation translations in `docs/de/`. The `.github/workflows/build-docs.yml` file only mentions generating languag...",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/DISCUSSION_TEMPLATE/translations.yml (L1-45)",
+        "issues/15714.md (L1-12)",
+        ".github/workflows/build-docs.yml (L1-60)",
+        ".github/workflows/build-docs.yml (L51-110)"
+      ],
+      "latency_seconds": 5.61,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CHAT-10",
+      "repository_id": 1,
+      "query": "What is the container workflow in github workflows?",
+      "expected": "References to .github/workflows/container.yml",
+      "actual_answer_preview": "Unfortunately, the provided evidence does not mention the \"container workflow\" directly. However, it provides information on how to create a new agentic workflow using GitHub Agentic Workflows (gh-aw)...",
+      "evidence_sufficient": true,
+      "citations": [
+        ".github/agents/agentic-workflows.md (L51-110)",
+        ".github/agents/agentic-workflows.md (L101-160)",
+        ".github/agents/agentic-workflows.md (L1-60)",
+        ".github/aw/create-agentic-workflow.md (L1-60)"
+      ],
+      "latency_seconds": 6.25,
+      "llm_inference": true,
+      "evidence_grounded": true,
+      "verdict": "correct"
+    }
+  ],
+  "code_retrieval_queries": [
+    {
+      "case_id": "RET-01",
+      "repository_id": 1,
+      "query": "agentic workflows",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        ".github/workflows/.vscode/mcp.json (L1-12, score=0.7466)",
+        ".github/agents/agentic-workflows.md (L1-60, score=0.7351)",
+        ".github/aw/debug-agentic-workflow.md (L1-60, score=0.6949)",
+        ".github/aw/update-agentic-workflow.md (L1-60, score=0.6856)",
+        ".github/aw/create-agentic-workflow.md (L1-60, score=0.6722)"
+      ],
+      "latency_seconds": 0.106,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-02",
+      "repository_id": 1,
+      "query": "nightly stress test payload",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        ".github/agentics/nightly-mcp-stress-test.md (L351-410, score=0.535)",
+        ".github/agentics/nightly-mcp-stress-test.md (L501-517, score=0.5068)",
+        ".github/agentics/nightly-mcp-stress-test.md (L451-510, score=0.4838)",
+        ".github/agentics/nightly-mcp-stress-test.md (L301-360, score=0.4564)",
+        ".github/agentics/large-payload-tester.md (L51-89, score=0.4563)"
+      ],
+      "latency_seconds": 0.095,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-03",
+      "repository_id": 7,
+      "query": "dependabot package ecosystem",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        ".github/dependabot.yml (L1-33, score=0.6138)",
+        ".github/workflows/guard-dependencies.yml (L1-53, score=0.2052)",
+        ".github/workflows/pre-commit.yml (L1-60, score=0.1634)",
+        "docs/de/docs/_llm-test.md (L51-110, score=0.1456)",
+        "issues/16417.md (L55-77, score=0.1292)"
+      ],
+      "latency_seconds": 0.072,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-04",
+      "repository_id": 7,
+      "query": "build-docs deploy mkdocs",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        ".github/workflows/build-docs.yml (L1-60, score=0.4878)",
+        ".github/workflows/deploy-docs.yml (L1-60, score=0.4846)",
+        ".github/workflows/build-docs.yml (L101-129, score=0.4739)",
+        ".github/workflows/build-docs.yml (L51-110, score=0.4417)",
+        ".github/workflows/deploy-docs.yml (L51-84, score=0.3538)"
+      ],
+      "latency_seconds": 0.068,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-05",
+      "repository_id": 7,
+      "query": "smokeshow upload coverage",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        ".github/workflows/smokeshow.yml (L1-59, score=0.6681)",
+        ".github/workflows/test.yml (L101-160, score=0.3849)",
+        ".github/workflows/test.yml (L301-332, score=0.3345)",
+        ".github/workflows/test.yml (L251-310, score=0.3074)",
+        ".github/workflows/test.yml (L151-210, score=0.2522)"
+      ],
+      "latency_seconds": 0.062,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-06",
+      "repository_id": 1,
+      "query": "devcontainer vscode settings",
+      "retrieved_count": 4,
+      "retrieved_files": [
+        ".devcontainer/devcontainer.json (L1-51, score=0.5366)",
+        ".github/workflows/.vscode/settings.json (L1-5, score=0.3793)",
+        ".github/workflows/.vscode/mcp.json (L1-12, score=0.25)",
+        ".github/workflows/gateway-issue-dispatcher.lock.yml (L901-960, score=0.1238)"
+      ],
+      "latency_seconds": 0.093,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-07",
+      "repository_id": 8,
+      "query": "reverse engineering android",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        "issues/9.md (L24-28, score=0.4485)",
+        "issues/9.md (L38-42, score=0.3666)",
+        "issues/9.md (L67-71, score=0.3572)",
+        "README.md (L151-210, score=0.3208)",
+        "docs/press-and-posts.zh-CN.md (L1-28, score=0.3083)"
+      ],
+      "latency_seconds": 0.075,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-08",
+      "repository_id": 7,
+      "query": "APIRouter include_router dependency injection",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        "issues/16244.md (L26-63, score=0.4601)",
+        "issues/16301.md (L8-10, score=0.4508)",
+        "issues/15974.md (L22-58, score=0.4217)",
+        "issues/16334.md (L89-99, score=0.4162)",
+        "issues/15762.md (L46-69, score=0.404)"
+      ],
+      "latency_seconds": 0.098,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "RET-09",
+      "repository_id": 1,
+      "query": "quantum_zero_knowledge_proof_hasher",
+      "retrieved_count": 0,
+      "retrieved_files": [],
+      "latency_seconds": 0.107,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RET-10",
+      "repository_id": 1,
+      "query": "container dockerfile build",
+      "retrieved_count": 5,
+      "retrieved_files": [
+        ".devcontainer/devcontainer.json (L1-51, score=0.4388)",
+        ".github/workflows/container.yml (L1-57, score=0.4038)",
+        ".github/agentics/nightly-mcp-stress-test.md (L301-360, score=0.2588)",
+        ".github/agentics/nightly-mcp-stress-test.md (L1-60, score=0.2)",
+        ".github/agentics/nightly-mcp-stress-test.md (L151-210, score=0.1914)"
+      ],
+      "latency_seconds": 0.086,
+      "verdict": "correct"
+    }
+  ],
+  "issue_classifications": [
+    {
+      "case_id": "CLASS-01",
+      "issue_id": 319,
+      "issue_number": 16451,
+      "title": "Docs: note that native OpenTelemetry works on AWS Lambda (Mangum)",
+      "expected_category": "documentation",
+      "actual_category": "documentation",
+      "expected_priority": "P3_LOW",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": true,
+      "latency_seconds": 10.22,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CLASS-02",
+      "issue_id": 320,
+      "issue_number": 16417,
+      "title": "0.142.0: app fails to start when OTEL_EXPORTER_OTLP_ENDPOINT is set but the opentelemetry extra isn't installed",
+      "expected_category": "bug",
+      "actual_category": "bug",
+      "expected_priority": "P1_HIGH",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": false,
+      "latency_seconds": 10.61,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "CLASS-03",
+      "issue_id": 321,
+      "issue_number": 16390,
+      "title": "_endpoint_context_cache keyed by id(func) can return stale context after GC",
+      "expected_category": "bug",
+      "actual_category": "bug",
+      "expected_priority": "P2_MEDIUM",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": true,
+      "latency_seconds": 8.03,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "CLASS-04",
+      "issue_id": 322,
+      "issue_number": 16356,
+      "title": "CSOAI \u2014 FastAPI AI governance framework",
+      "expected_category": "unknown",
+      "actual_category": "unknown",
+      "expected_priority": "P3_LOW",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": true,
+      "latency_seconds": 8.32,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CLASS-05",
+      "issue_id": 323,
+      "issue_number": 16345,
+      "title": "Opened in error \u2014 please disregard",
+      "expected_category": "unknown",
+      "actual_category": "unknown",
+      "expected_priority": "P3_LOW",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": false,
+      "latency_seconds": 5.39,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "CLASS-06",
+      "issue_id": 324,
+      "issue_number": 16338,
+      "title": "FastAPI silently ignores Starlette's new max_body_size option",
+      "expected_category": "bug",
+      "actual_category": "documentation",
+      "expected_priority": "P2_MEDIUM",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": false,
+      "latency_seconds": 12.73,
+      "verdict": "incorrect"
+    },
+    {
+      "case_id": "CLASS-07",
+      "issue_id": 325,
+      "issue_number": 16334,
+      "title": "Annotated[AsyncIterator[T], ...] return annotations fail route registration",
+      "expected_category": "bug",
+      "actual_category": "bug",
+      "expected_priority": "P2_MEDIUM",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": true,
+      "latency_seconds": 10.71,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "CLASS-08",
+      "issue_id": 326,
+      "issue_number": 16301,
+      "title": "Direct mutation of APIRouter.routes bypasses the routes-version cache, causing stale/ghost routes",
+      "expected_category": "bug",
+      "actual_category": "unknown",
+      "expected_priority": "P2_MEDIUM",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": true,
+      "latency_seconds": 21.39,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "CLASS-09",
+      "issue_id": 327,
+      "issue_number": 16254,
+      "title": "[security] Debug mode (debug=True) leaks internal file paths, line numbers, and function names via ResponseValidationErr",
+      "expected_category": "bug",
+      "actual_category": "bug",
+      "expected_priority": "P0_CRITICAL",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": true,
+      "latency_seconds": 14.86,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "CLASS-10",
+      "issue_id": 1,
+      "issue_number": 15217,
+      "title": "Smoke Test: Copilot - 39268722818",
+      "expected_category": "bug",
+      "actual_category": "bug",
+      "expected_priority": "P3_LOW",
+      "actual_priority": "P3_LOW",
+      "error_type": null,
+      "has_stack_trace": false,
+      "latency_seconds": 11.38,
+      "verdict": "correct"
+    }
+  ],
+  "root_cause_cases": [
+    {
+      "case_id": "RC-01",
+      "issue_id": 320,
+      "issue_number": 16417,
+      "title": "0.142.0: app fails to start when OTEL_EXPORTER_OTLP_ENDPOINT is set but the opentelemetry extra isn't installed",
+      "evidence_count": 4,
+      "failure_mechanism": "The FastAPI application fails to start due to an unmet dependency requirement for OpenTelemetry. Specifically, when OTEL_EXPORTER_OTLP_ENDPOINT is set in the en...",
+      "citations_count": 0,
+      "is_confirmed": true,
+      "latency_seconds": 21.14,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "RC-02",
+      "issue_id": 321,
+      "issue_number": 16390,
+      "title": "_endpoint_context_cache keyed by id(func) can return stale context after GC",
+      "evidence_count": 4,
+      "failure_mechanism": "The `_endpoint_context_cache` dictionary uses the `id(func)` as a key to store the endpoint context. However, when the function object is garbage collected and ...",
+      "citations_count": 1,
+      "is_confirmed": true,
+      "latency_seconds": 18.58,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RC-03",
+      "issue_id": 324,
+      "issue_number": 16338,
+      "title": "FastAPI silently ignores Starlette's new max_body_size option",
+      "evidence_count": 4,
+      "failure_mechanism": "FastAPI silently ignores Starlette's new max_body_size option because it does not consume the `max_body_size` keyword in its constructor and does not install St...",
+      "citations_count": 1,
+      "is_confirmed": true,
+      "latency_seconds": 18.63,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RC-04",
+      "issue_id": 325,
+      "issue_number": 16334,
+      "title": "Annotated[AsyncIterator[T], ...] return annotations fail route registration",
+      "evidence_count": 4,
+      "failure_mechanism": "The code executes as reported because it incorrectly treats `Annotated[AsyncIterator[int], ...]` as a response model without unwrapping the outer `Annotated` an...",
+      "citations_count": 1,
+      "is_confirmed": true,
+      "latency_seconds": 18.05,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RC-05",
+      "issue_id": 326,
+      "issue_number": 16301,
+      "title": "Direct mutation of APIRouter.routes bypasses the routes-version cache, causing stale/ghost routes",
+      "evidence_count": 4,
+      "failure_mechanism": "The `APIRouter.routes` list is not properly updated when direct mutation occurs, causing the routes-version cache to become stale. This results in ghost routes ...",
+      "citations_count": 2,
+      "is_confirmed": true,
+      "latency_seconds": 55.94,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RC-06",
+      "issue_id": 327,
+      "issue_number": 16254,
+      "title": "[security] Debug mode (debug=True) leaks internal file paths, line numbers, and function names via ResponseValidationErr",
+      "evidence_count": 4,
+      "failure_mechanism": "The `debug=True` parameter in the `TestClient` instance leaks internal file paths, line numbers, and function names via `ResponseValidationErr`. This is because...",
+      "citations_count": 1,
+      "is_confirmed": true,
+      "latency_seconds": 49.22,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RC-07",
+      "issue_id": 328,
+      "issue_number": 16253,
+      "title": "[security] Unescaped interpolation of untrusted values (root_path, title, asset URLs) into Swagger UI / ReDoc HTML enabl",
+      "evidence_count": 4,
+      "failure_mechanism": "The code executes as reported because the `swagger_js_url` and `redoc_js_url` variables are not properly escaped, allowing for arbitrary JavaScript execution th...",
+      "citations_count": 2,
+      "is_confirmed": true,
+      "latency_seconds": 22.4,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RC-08",
+      "issue_id": 319,
+      "issue_number": 16451,
+      "title": "Docs: note that native OpenTelemetry works on AWS Lambda (Mangum)",
+      "evidence_count": 4,
+      "failure_mechanism": "The code executes as reported because the Mangum adapter is able to handle the ASGI protocol used by FastAPI, and the `OTEL_*` env vars are sufficient for auto-...",
+      "citations_count": 1,
+      "is_confirmed": false,
+      "latency_seconds": 14.17,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "RC-09",
+      "issue_id": 323,
+      "issue_number": 16345,
+      "title": "Opened in error \u2014 please disregard",
+      "evidence_count": 4,
+      "failure_mechanism": "The code executed as reported because the issue was opened accidentally while testing an integration, and the author explicitly stated that no action is needed.",
+      "citations_count": 0,
+      "is_confirmed": true,
+      "latency_seconds": 8.28,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "RC-10",
+      "issue_id": 1,
+      "issue_number": 15217,
+      "title": "Smoke Test: Copilot - 39268722818",
+      "evidence_count": 4,
+      "failure_mechanism": "Failure mechanism could not be determined.",
+      "citations_count": 0,
+      "is_confirmed": false,
+      "latency_seconds": 23.88,
+      "verdict": "partially_correct"
+    }
+  ],
+  "patch_cases": [
+    {
+      "case_id": "PATCH-01",
+      "issue_id": 320,
+      "issue_number": 16417,
+      "title": "0.142.0: app fails to start when OTEL_EXPORTER_OTLP_ENDPOINT is set but the opentelemetry extra isn't installed",
+      "target_file": null,
+      "has_diff": false,
+      "diff_valid": true,
+      "syntax_valid": true,
+      "validation_error": null,
+      "latency_seconds": 5.06,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "PATCH-02",
+      "issue_id": 321,
+      "issue_number": 16390,
+      "title": "_endpoint_context_cache keyed by id(func) can return stale context after GC",
+      "target_file": null,
+      "has_diff": false,
+      "diff_valid": true,
+      "syntax_valid": true,
+      "validation_error": null,
+      "latency_seconds": 4.66,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "PATCH-03",
+      "issue_id": 324,
+      "issue_number": 16338,
+      "title": "FastAPI silently ignores Starlette's new max_body_size option",
+      "target_file": null,
+      "has_diff": false,
+      "diff_valid": true,
+      "syntax_valid": true,
+      "validation_error": null,
+      "latency_seconds": 4.89,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "PATCH-04",
+      "issue_id": 326,
+      "issue_number": 16301,
+      "title": "Direct mutation of APIRouter.routes bypasses the routes-version cache, causing stale/ghost routes",
+      "target_file": null,
+      "has_diff": false,
+      "diff_valid": true,
+      "syntax_valid": true,
+      "validation_error": null,
+      "latency_seconds": 4.05,
+      "verdict": "correct"
+    },
+    {
+      "case_id": "PATCH-05",
+      "issue_id": 327,
+      "issue_number": 16254,
+      "title": "[security] Debug mode (debug=True) leaks internal file paths, line numbers, and function names via ResponseValidationErr",
+      "target_file": null,
+      "has_diff": false,
+      "diff_valid": true,
+      "syntax_valid": true,
+      "validation_error": null,
+      "latency_seconds": 4.68,
+      "verdict": "correct"
+    }
+  ],
+  "duplicate_detection_cases": [
+    {
+      "case_id": "DUP-01",
+      "target_issue_id": 1,
+      "target_issue_number": 15217,
+      "target_title": "Smoke Test: Copilot - 39268722818",
+      "note": "Smoke Test Copilot 39268722818 (#15217 in Repo 1) vs other smoke tests",
+      "top_candidate_numbers": [
+        15214,
+        15205,
+        15216
+      ],
+      "duplicates_flagged": [],
+      "llm_comparisons_count": 0,
+      "latency_seconds": 11.94,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "DUP-02",
+      "target_issue_id": 5,
+      "target_issue_number": 15213,
+      "target_title": "[large-payload-test] Large Payload Test - 39268721259",
+      "note": "Large payload test 39268721259 (#15213 in Repo 1)",
+      "top_candidate_numbers": [
+        15197,
+        15216,
+        15214
+      ],
+      "duplicates_flagged": [],
+      "llm_comparisons_count": 0,
+      "latency_seconds": 7.12,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "DUP-03",
+      "target_issue_id": 7,
+      "target_issue_number": 15209,
+      "target_title": "[smoke-safeoutputs] Parent Issue 39256571644",
+      "note": "Smoke Safe-Outputs Parent (#15209 in Repo 1)",
+      "top_candidate_numbers": [
+        15208,
+        15210,
+        15205
+      ],
+      "duplicates_flagged": [],
+      "llm_comparisons_count": 0,
+      "latency_seconds": 12.23,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "DUP-04",
+      "target_issue_id": 327,
+      "target_issue_number": 16254,
+      "target_title": "[security] Debug mode (debug=True) leaks internal file paths, line numbers, and function names via ResponseValidationErr",
+      "note": "Debug mode leaks file paths (#16254 in Repo 7)",
+      "top_candidate_numbers": [
+        16601,
+        16253,
+        16345
+      ],
+      "duplicates_flagged": [],
+      "llm_comparisons_count": 0,
+      "latency_seconds": 6.95,
+      "verdict": "partially_correct"
+    },
+    {
+      "case_id": "DUP-05",
+      "target_issue_id": 328,
+      "target_issue_number": 16253,
+      "target_title": "[security] Unescaped interpolation of untrusted values (root_path, title, asset URLs) into Swagger UI / ReDoc HTML enabl",
+      "note": "Swagger UI unescaped interpolation (#16253 in Repo 7)",
+      "top_candidate_numbers": [
+        16244,
+        16301,
+        16254
+      ],
+      "duplicates_flagged": [],
+      "llm_comparisons_count": 0,
+      "latency_seconds": 9.61,
+      "verdict": "partially_correct"
+    }
+  ]
+}

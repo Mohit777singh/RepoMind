@@ -21,12 +21,37 @@ class Settings(BaseSettings):
         "http://127.0.0.1:8000",
     ]
 
-    # Phase 2 — Semantic Code Search & AI Intelligence Settings
-    EMBEDDING_PROVIDER: str = "hybrid"  # "hybrid" (built-in, zero-dep), "openai", or "gemini"
+    # LLM Providers (Ollama Primary + Gemini Fallback)
+    LLM_PRIMARY_PROVIDER: str = "ollama"
+    LLM_FALLBACK_PROVIDER: str = "gemini"
+    LLM_EXTERNAL_FALLBACK_ENABLED: bool = True
+
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "llama3.2"
+
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+
+    # Embeddings & Vector Storage
+    EMBEDDING_PROVIDER: str = "local"  # "local", "hybrid", "ollama", "gemini"
+    EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
+
+    # Recursive Chunking
+    CHUNK_SIZE: int = 1000
+    CHUNK_OVERLAP: int = 150
+
+    # RAG Retrieval
+    RAG_TOP_K: int = 5
+    RAG_SIMILARITY_THRESHOLD: float = 0.20
+
+    # Resilience & Timeouts
+    LLM_TIMEOUT_SECONDS: int = 180
+    LLM_MAX_RETRIES: int = 1
+
+    # Legacy & Optional settings preserved for backwards compatibility
     OPENAI_API_KEY: str | None = None
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
     OPENAI_CHAT_MODEL: str = "gpt-4o-mini"
-    GEMINI_API_KEY: str | None = None
     MAX_INDEXED_FILES_PER_REPO: int = 150
     MAX_FILE_SIZE_BYTES: int = 250000
     CODE_CHUNK_SIZE_LINES: int = 60

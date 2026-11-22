@@ -23,6 +23,13 @@ import {
   X,
 } from "lucide-react";
 
+const DIAGNOSIS_STAGES = [
+  { id: 1, label: "Understanding Issue Context & Failure Signals", desc: "Extracting problem summary, error types, and stack trace frames" },
+  { id: 2, label: "Retrieving Grounded Code Evidence", desc: "Hybrid semantic & FTS5 search across indexed repository files" },
+  { id: 3, label: "Investigating Root Cause & Verifying Citations", desc: "Pinpointing failure mechanism and validating repository citations" },
+  { id: 4, label: "Synthesizing Solution Plan, Patch & Tests", desc: "Formulating minimal fix, unified diff patch, and verification tests" },
+];
+
 interface IssueDetailModalProps {
   issue: Issue | null;
   onClose: () => void;
@@ -38,6 +45,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [copiedPatch, setCopiedPatch] = useState(false);
   const [copiedTest, setCopiedTest] = useState(false);
+  const [diagnosisStep, setDiagnosisStep] = useState<number>(0);
 
   useEffect(() => {
     if (!issue) {
@@ -71,17 +79,95 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
   if (!issue) return null;
 
   const handleRunDiagnosis = async () => {
+    if (loadingAnalysis || !issue) return;
     setLoadingAnalysis(true);
     setAnalysisError(null);
+    setDiagnosisStep(0);
+
+    const stepTimer = setInterval(() => {
+      setDiagnosisStep((prev) => (prev < 3 ? prev + 1 : prev));
+    }, 14000);
+
     try {
       const result = await apiDiagnoseIssue(issue.id);
       setAnalysis(result);
     } catch (err: any) {
       setAnalysisError(err.message || "Failed to run diagnosis.");
     } finally {
+      clearInterval(stepTimer);
       setLoadingAnalysis(false);
+      setDiagnosisStep(0);
     }
   };
+
+  const renderDiagnosisProgressCard = (title: string, subtitle: string) => (
+    <div
+      className="card"
+      style={{
+        padding: "2rem 1.5rem",
+        backgroundColor: "rgba(15, 23, 42, 0.45)",
+        border: "1px solid rgba(99, 102, 241, 0.25)",
+        borderRadius: "var(--radius-md)",
+        textAlign: "center",
+        margin: "1rem 0",
+      }}
+    >
+      <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "48px", height: "48px", borderRadius: "50%", backgroundColor: "rgba(99, 102, 241, 0.15)", marginBottom: "1rem" }}>
+        <Loader2 size={24} style={{ color: "#818cf8", animation: "spin 1.2s linear infinite" }} />
+      </div>
+      <h4 style={{ fontSize: "1rem", fontWeight: 700, color: "var(--text-primary)", marginBottom: "0.35rem" }}>
+        {title}
+      </h4>
+      <p style={{ fontSize: "0.825rem", color: "var(--text-secondary)", maxWidth: "520px", margin: "0 auto 1.5rem auto" }}>
+        {subtitle}
+      </p>
+
+      <div style={{ maxWidth: "540px", margin: "0 auto", textAlign: "left", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+        {DIAGNOSIS_STAGES.map((stg, idx) => {
+          const isDone = diagnosisStep > idx;
+          const isCurrent = diagnosisStep === idx;
+          return (
+            <div
+              key={stg.id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.75rem",
+                padding: "0.55rem 0.85rem",
+                borderRadius: "var(--radius-sm)",
+                backgroundColor: isCurrent ? "rgba(99, 102, 241, 0.12)" : isDone ? "rgba(16, 185, 129, 0.06)" : "rgba(255, 255, 255, 0.02)",
+                border: `1px solid ${isCurrent ? "rgba(99, 102, 241, 0.35)" : isDone ? "rgba(16, 185, 129, 0.25)" : "var(--border-color)"}`,
+                transition: "all 0.3s ease",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "20px", height: "20px", flexShrink: 0 }}>
+                {isDone ? (
+                  <CheckCircle2 size={16} color="#34d399" />
+                ) : isCurrent ? (
+                  <Loader2 size={14} style={{ color: "#a5b4fc", animation: "spin 1s linear infinite" }} />
+                ) : (
+                  <div style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "var(--text-muted)", opacity: 0.4 }} />
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: "0.8rem", fontWeight: isCurrent ? 700 : 500, color: isCurrent ? "#a5b4fc" : isDone ? "var(--text-primary)" : "var(--text-muted)" }}>
+                  {stg.label}
+                </div>
+                <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "1px" }}>
+                  {stg.desc}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{ marginTop: "1.25rem", fontSize: "0.75rem", color: "var(--text-muted)", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.4rem" }}>
+        <Sparkles size={13} color="#a5b4fc" />
+        <span>Running LangGraph issue solver with local LLM grounded in indexed repository evidence</span>
+      </div>
+    </div>
+  );
 
   const handleCopy = (text: string, type: "patch" | "test") => {
     navigator.clipboard.writeText(text);
@@ -105,6 +191,141 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
       default:
         return { backgroundColor: "rgba(107, 114, 128, 0.15)", color: "#9ca3af", borderColor: "rgba(107, 114, 128, 0.4)" };
     }
+  };
+
+  const renderFieldProvenanceBadge = (source?: string, label?: string) => {
+    if (source === "ai_validated") {
+      return (
+        <span
+          className="badge"
+          style={{
+            backgroundColor: "rgba(16, 185, 129, 0.12)",
+            color: "#34d399",
+            border: "1px solid rgba(16, 185, 129, 0.35)",
+            fontSize: "0.68rem",
+            fontWeight: 600,
+            padding: "0.15rem 0.45rem",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.25rem",
+          }}
+          title={label ? `${label}: Inferred through AI semantic reasoning` : "Inferred through AI semantic reasoning"}
+        >
+          <Sparkles size={10} color="#34d399" />
+          AI Inferred
+        </span>
+      );
+    }
+    if (source === "deterministic_fallback") {
+      return (
+        <span
+          className="badge"
+          style={{
+            backgroundColor: "rgba(100, 116, 139, 0.12)",
+            color: "#94a3b8",
+            border: "1px solid rgba(100, 116, 139, 0.35)",
+            fontSize: "0.68rem",
+            fontWeight: 600,
+            padding: "0.15rem 0.45rem",
+          }}
+          title={label ? `${label}: Derived from deterministic rule/regex fallback` : "Derived from deterministic rule/regex fallback"}
+        >
+          Rule-Based
+        </span>
+      );
+    }
+    if (source === "unavailable") {
+      return (
+        <span
+          className="badge"
+          style={{
+            backgroundColor: "rgba(100, 116, 139, 0.08)",
+            color: "var(--text-muted)",
+            border: "1px solid rgba(100, 116, 139, 0.25)",
+            fontSize: "0.68rem",
+            fontWeight: 500,
+            padding: "0.15rem 0.45rem",
+          }}
+          title={label ? `${label}: Unavailable` : "Unavailable"}
+        >
+          Unavailable
+        </span>
+      );
+    }
+    return null;
+  };
+
+  const renderTriageSourceBadge = (source?: string) => {
+    if (!source) return null;
+    if (source === "ai_langgraph") {
+      return (
+        <span
+          className="badge"
+          style={{
+            backgroundColor: "rgba(16, 185, 129, 0.12)",
+            color: "#34d399",
+            border: "1px solid rgba(16, 185, 129, 0.35)",
+            fontSize: "0.7rem",
+            fontWeight: 600,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.25rem",
+          }}
+          title="Triage generated via multi-node AI LangGraph workflow"
+        >
+          <Sparkles size={10} color="#34d399" />
+          AI-Generated (LangGraph)
+        </span>
+      );
+    }
+    if (source === "partial_fallback") {
+      return (
+        <span
+          className="badge"
+          style={{
+            backgroundColor: "rgba(245, 158, 11, 0.12)",
+            color: "#fbbf24",
+            border: "1px solid rgba(245, 158, 11, 0.35)",
+            fontSize: "0.7rem",
+            fontWeight: 600,
+          }}
+          title="Hybrid result combining partial AI reasoning and deterministic fallback"
+        >
+          Partial Fallback
+        </span>
+      );
+    }
+    if (source === "deterministic_fallback") {
+      return (
+        <span
+          className="badge"
+          style={{
+            backgroundColor: "rgba(100, 116, 139, 0.12)",
+            color: "#94a3b8",
+            border: "1px solid rgba(100, 116, 139, 0.35)",
+            fontSize: "0.7rem",
+            fontWeight: 600,
+          }}
+          title="Result generated via deterministic heuristics and rule-based fallback"
+        >
+          Rule-Based Fallback
+        </span>
+      );
+    }
+    return (
+      <span
+        className="badge"
+        style={{
+          backgroundColor: "rgba(100, 116, 139, 0.12)",
+          color: "#94a3b8",
+          border: "1px solid rgba(100, 116, 139, 0.35)",
+          fontSize: "0.7rem",
+          fontWeight: 600,
+        }}
+      >
+        {source}
+      </span>
+    );
   };
 
   const renderDiffLine = (line: string, idx: number) => {
@@ -193,7 +414,9 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                       textTransform: "capitalize",
                     }}
                   >
-                    <Sparkles size={11} color="#818cf8" />
+                    {(analysis.field_provenance?.category === "ai_validated" || (!analysis.field_provenance?.category && analysis.triage_source === "ai_langgraph")) && (
+                      <Sparkles size={11} color="#818cf8" />
+                    )}
                     {analysis.category.replace("_", " ")}
                   </span>
                   <span
@@ -202,6 +425,36 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   >
                     {analysis.priority}
                   </span>
+                  {renderTriageSourceBadge(analysis.triage_source)}
+                  {analysis.llm_provider && (
+                    <span
+                      className="badge"
+                      style={{
+                        backgroundColor: "rgba(255, 255, 255, 0.05)",
+                        color: "var(--text-secondary)",
+                        border: "1px solid var(--border-subtle)",
+                        fontSize: "0.7rem",
+                      }}
+                      title={`LLM Provider: ${analysis.llm_provider}`}
+                    >
+                      Provider: {analysis.llm_provider}{analysis.llm_model ? ` (${analysis.llm_model})` : ''}
+                    </span>
+                  )}
+                  {analysis.fallback_used && (
+                    <span
+                      className="badge"
+                      style={{
+                        backgroundColor: "rgba(245, 158, 11, 0.12)",
+                        color: "#fbbf24",
+                        border: "1px solid rgba(245, 158, 11, 0.35)",
+                        fontSize: "0.7rem",
+                        fontWeight: 600,
+                      }}
+                      title="External model fallback was invoked"
+                    >
+                      External Fallback
+                    </span>
+                  )}
                 </>
               )}
             </div>
@@ -292,7 +545,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
             )}
           </button>
 
-          {/* Tab 3: Proposed Code Solution */}
+          {/* Tab 3: Proposed Solution */}
           <button
             onClick={() => setActiveTab("solution")}
             style={{
@@ -317,8 +570,8 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
             }}
           >
             <Wrench size={14} color="#34d399" />
-            <span>Proposed Code Solution</span>
-            {analysis?.proposed_code_patch && (
+            <span>Proposed Solution</span>
+            {(analysis?.proposed_code_patch || (analysis?.implementation_steps && analysis.implementation_steps.length > 0) || analysis?.fix_target_file || analysis?.solution_summary || analysis?.patch_explanation) && (
               <span
                 style={{
                   fontSize: "0.675rem",
@@ -329,7 +582,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   fontWeight: 700,
                 }}
               >
-                Patch
+                Ready
               </span>
             )}
           </button>
@@ -480,9 +733,9 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                 }}
               >
                 <div>
-                  <h3 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Issue Triage & Root Cause</h3>
+                  <h3 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Issue Triage & Evidence Analysis</h3>
                   <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                    Evidence-based triage of reported errors, affected files, and reproduction details
+                    Type-aware issue analysis, evidence-based priority triage, and 4-way source separation
                   </p>
                 </div>
 
@@ -513,12 +766,10 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
               )}
 
               {loadingAnalysis && !analysis && (
-                <div style={{ textAlign: "center", padding: "3rem 1rem" }}>
-                  <div className="spinner" style={{ margin: "0 auto 1rem auto" }} />
-                  <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem" }}>
-                    Loading issue facts and indexed repository evidence...
-                  </p>
-                </div>
+                renderDiagnosisProgressCard(
+                  "Diagnosing Issue & Investigating Root Cause...",
+                  "Extracting failure mechanisms, performing hybrid retrieval, and validating repository citations."
+                )
               )}
 
               {!loadingAnalysis && !analysis && (
@@ -528,7 +779,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   <p className="empty-state-desc">
                     Run triage to classify the issue and inspect available evidence. Repository files are shown only when matching indexed source is found.
                   </p>
-                  <button className="btn btn-primary btn-sm" onClick={handleRunDiagnosis}>
+                  <button className="btn btn-primary btn-sm" onClick={handleRunDiagnosis} disabled={loadingAnalysis}>
                     <Sparkles size={14} />
                     <span>Run Triage</span>
                   </button>
@@ -537,6 +788,54 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
 
               {analysis && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+                  {/* Field-Level Provenance Summary Bar */}
+                  {analysis.field_provenance && Object.keys(analysis.field_provenance).length > 0 && (
+                    <div
+                      className="card"
+                      style={{
+                        padding: "0.65rem 0.9rem",
+                        backgroundColor: "rgba(15, 23, 42, 0.4)",
+                        border: "1px solid var(--border-color)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.725rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                        Field Provenance:
+                      </span>
+                      <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+                        {analysis.field_provenance.category && (
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                            Category: {renderFieldProvenanceBadge(analysis.field_provenance.category)}
+                          </span>
+                        )}
+                        {analysis.field_provenance.priority && (
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                            Priority: {renderFieldProvenanceBadge(analysis.field_provenance.priority)}
+                          </span>
+                        )}
+                        {analysis.field_provenance.priority_rationale && (
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                            Rationale: {renderFieldProvenanceBadge(analysis.field_provenance.priority_rationale)}
+                          </span>
+                        )}
+                        {analysis.field_provenance.root_cause && (
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                            Root Cause: {renderFieldProvenanceBadge(analysis.field_provenance.root_cause)}
+                          </span>
+                        )}
+                        {analysis.field_provenance.recommended_solution && (
+                          <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                            Solution: {renderFieldProvenanceBadge(analysis.field_provenance.recommended_solution)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Overview Cards Grid */}
                   <div
                     style={{
@@ -546,33 +845,75 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                     }}
                   >
                     <div className="card" style={{ padding: "0.85rem 1rem" }}>
-                      <span style={{ fontSize: "0.725rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                        Classification
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <span style={{ fontSize: "0.725rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                          Classification
+                        </span>
+                        {renderFieldProvenanceBadge(analysis.field_provenance?.category, "Category")}
+                      </div>
                       <div style={{ fontSize: "0.95rem", fontWeight: 700, marginTop: "0.25rem", textTransform: "capitalize" }}>
                         {analysis.category.replace("_", " ")}
                       </div>
                       <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    Rule-based classification; score is not a probability
+                        {analysis.triage_source === "ai_langgraph"
+                          ? "AI semantic reasoning via LangGraph"
+                          : analysis.triage_source === "partial_fallback"
+                          ? "Partial AI reasoning with deterministic fallback"
+                          : analysis.triage_source === "deterministic_fallback"
+                          ? "Rule-based classification; score is not a probability"
+                          : "Issue classification from repository analysis"}
                       </span>
                     </div>
 
                     <div className="card" style={{ padding: "0.85rem 1rem" }}>
-                      <span style={{ fontSize: "0.725rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                        Priority Triage
-                      </span>
-                      <div style={{ fontSize: "0.95rem", fontWeight: 700, marginTop: "0.25rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <span style={{ fontSize: "0.725rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                          Priority Triage
+                        </span>
+                        {renderFieldProvenanceBadge(analysis.field_provenance?.priority, "Priority")}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
                         <span className="badge" style={getPriorityStyle(analysis.priority)}>
                           {analysis.priority}
                         </span>
+                        {renderTriageSourceBadge(analysis.triage_source)}
                       </div>
                       <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
                         Model: {analysis.model_version}
                       </span>
-                      {analysis.priority_rationale && (
-                        <span style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-                          {analysis.priority_rationale}
+                      {analysis.llm_provider && (
+                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginTop: "0.2rem" }}>
+                          Provider: {analysis.llm_provider}{analysis.llm_model ? ` (${analysis.llm_model})` : ''}
                         </span>
+                      )}
+                      {analysis.fallback_used && (
+                        <div style={{ marginTop: "0.25rem" }}>
+                          <span
+                            className="badge"
+                            style={{
+                              backgroundColor: "rgba(245, 158, 11, 0.12)",
+                              color: "#fbbf24",
+                              border: "1px solid rgba(245, 158, 11, 0.35)",
+                              fontSize: "0.68rem",
+                              fontWeight: 600,
+                            }}
+                          >
+                            External Fallback
+                          </span>
+                        </div>
+                      )}
+                      {analysis.priority_rationale && (
+                        <div style={{ marginTop: "0.35rem" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginBottom: "0.2rem" }}>
+                            <span style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                              Rationale:
+                            </span>
+                            {renderFieldProvenanceBadge(analysis.field_provenance?.priority_rationale, "Rationale")}
+                          </div>
+                          <span style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                            {analysis.priority_rationale}
+                          </span>
+                        </div>
                       )}
                     </div>
 
@@ -601,64 +942,160 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Root Cause Hypothesis Card */}
+                  {/* Issue Analysis & Evidence (Type-Aware) */}
                   {analysis.root_cause_hypothesis && (
                     <div
                       className="card"
                       style={{
-                        padding: "1rem 1.25rem",
+                        padding: "1.1rem 1.25rem",
                         backgroundColor: "rgba(99, 102, 241, 0.08)",
                         border: "1px solid rgba(99, 102, 241, 0.25)",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.4rem" }}>
-                        <Lightbulb size={16} color="#818cf8" />
-                        <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "#a5b4fc" }}>
-                          Root Cause Hypothesis
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem", flexWrap: "wrap", gap: "0.5rem" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                          <Lightbulb size={16} color="#818cf8" />
+                          <span style={{ fontSize: "0.875rem", fontWeight: 700, color: "#a5b4fc" }}>
+                            Issue Analysis & Evidence
+                          </span>
+                          {renderFieldProvenanceBadge(analysis.field_provenance?.root_cause, "Root Cause")}
+                        </div>
+                        <span
+                          className="badge"
+                          style={{
+                            fontSize: "0.7rem",
+                            backgroundColor: "rgba(99, 102, 241, 0.18)",
+                            color: "#c7d2fe",
+                            border: "1px solid rgba(99, 102, 241, 0.4)",
+                            textTransform: "capitalize",
+                          }}
+                        >
+                          {analysis.category === "bug"
+                            ? "Suspected Root Cause & Mechanism"
+                            : analysis.category === "documentation"
+                            ? "Documentation Clarification"
+                            : analysis.category === "feature_request"
+                            ? "Requirements & Architecture"
+                            : analysis.category === "question"
+                            ? "Evidence-Backed Answer"
+                            : "Optimization Analysis"}
                         </span>
                       </div>
-                      <p style={{ fontSize: "0.85rem", color: "var(--text-primary)", lineHeight: 1.5 }}>
+                      <p style={{ fontSize: "0.85rem", color: "var(--text-primary)", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
                         {analysis.root_cause_hypothesis}
                       </p>
                     </div>
                   )}
 
-                  {analysis.issue_facts?.length > 0 && (
-                    <div className="card" style={{ padding: "0.85rem 1rem" }}>
-                      <strong style={{ color: "var(--text-primary)", fontSize: "0.82rem" }}>Facts from the GitHub issue</strong>
-                      <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.2rem", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
-                        {analysis.issue_facts.map((fact, index) => (
-                          <li key={`${fact.kind}-${index}`} style={{ marginBottom: "0.25rem" }}>
-                            <strong>{fact.label}:</strong> {fact.url ? <a href={fact.url} target="_blank" rel="noreferrer">{fact.value}</a> : fact.value}
-                          </li>
-                        ))}
-                      </ul>
+                  {/* 4-Way Evidence Breakdown Section */}
+                  <div>
+                    <div style={{ marginBottom: "0.6rem" }}>
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: 700 }}>
+                        Four-Way Evidence Breakdown
+                      </span>
+                      <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", margin: "0.15rem 0 0" }}>
+                        Separating reporter claims, repository-verified facts with citations, AI hypotheses, and unknowns
+                      </p>
                     </div>
-                  )}
 
-                  {analysis.repository_evidence?.length > 0 && (
-                    <div className="card" style={{ padding: "0.85rem 1rem" }}>
-                      <strong style={{ color: "var(--text-primary)", fontSize: "0.82rem" }}>Matching indexed repository evidence</strong>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginTop: "0.55rem" }}>
-                        {analysis.repository_evidence.map((evidence, index) => (
-                          <div key={`${evidence.file_path}-${evidence.start_line}-${index}`}>
-                            <code style={{ color: "#a5b4fc", fontSize: "0.78rem" }}>{evidence.file_path}:L{evidence.start_line}-L{evidence.end_line}</code>
-                            {evidence.matched_terms.length > 0 && <span style={{ color: "var(--text-muted)", fontSize: "0.72rem" }}> - matched {evidence.matched_terms.join(", ")}</span>}
-                            <pre className="code-container" style={{ whiteSpace: "pre-wrap", marginTop: "0.3rem", maxHeight: "180px", overflow: "auto" }}>{evidence.snippet}</pre>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "0.75rem" }}>
+                      {/* 1. Reporter-Provided Claims */}
+                      <div className="card" style={{ padding: "0.85rem 1rem", borderLeft: "3px solid #38bdf8" }}>
+                        <strong style={{ color: "#38bdf8", fontSize: "0.82rem", display: "block", marginBottom: "0.4rem" }}>
+                          1. Reporter-Provided Claims
+                        </strong>
+                        {(analysis.reporter_claims && analysis.reporter_claims.length > 0) ? (
+                          <ul style={{ margin: 0, paddingLeft: "1.1rem", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                            {analysis.reporter_claims.slice(0, 6).map((claim, idx) => (
+                              <li key={idx} style={{ marginBottom: "0.25rem" }}>
+                                <strong>{claim.label}:</strong> {claim.url ? <a href={claim.url} target="_blank" rel="noreferrer">{claim.value}</a> : claim.value}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : analysis.issue_facts?.length > 0 ? (
+                          <ul style={{ margin: 0, paddingLeft: "1.1rem", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                            {analysis.issue_facts.slice(0, 6).map((fact, index) => (
+                              <li key={`${fact.kind}-${index}`} style={{ marginBottom: "0.25rem" }}>
+                                <strong>{fact.label}:</strong> {fact.url ? <a href={fact.url} target="_blank" rel="noreferrer">{fact.value}</a> : fact.value}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>No specific claims parsed.</span>
+                        )}
+                      </div>
+
+                      {/* 2. Repository-Verified Facts (Corroborated) */}
+                      <div className="card" style={{ padding: "0.85rem 1rem", borderLeft: "3px solid #34d399" }}>
+                        <strong style={{ color: "#34d399", fontSize: "0.82rem", display: "block", marginBottom: "0.4rem" }}>
+                          2. Repository-Verified Facts (Citations)
+                        </strong>
+                        {analysis.repository_evidence?.length > 0 ? (
+                          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                            {analysis.repository_evidence.slice(0, 3).map((ev, index) => (
+                              <div key={`${ev.file_path}-${ev.start_line}-${index}`} style={{ fontSize: "0.76rem" }}>
+                                <code style={{ color: "#6ee7b7", fontSize: "0.76rem", fontWeight: 600 }}>
+                                  {ev.file_path}:L{ev.start_line}-L{ev.end_line}
+                                </code>
+                                {ev.matched_terms?.length > 0 && (
+                                  <span style={{ color: "var(--text-muted)", fontSize: "0.7rem", marginLeft: "0.3rem" }}>
+                                    (terms: {ev.matched_terms.join(", ")})
+                                  </span>
+                                )}
+                                <pre className="code-container" style={{ margin: "0.25rem 0 0", padding: "0.35rem 0.5rem", fontSize: "0.725rem", maxHeight: "110px", overflow: "auto" }}>
+                                  {ev.snippet}
+                                </pre>
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        ) : (
+                          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                            No matching source evidence indexed in repository yet.
+                          </span>
+                        )}
+                      </div>
+
+                      {/* 3. AI Hypotheses (Unverified) */}
+                      <div className="card" style={{ padding: "0.85rem 1rem", borderLeft: "3px solid #a78bfa" }}>
+                        <strong style={{ color: "#a78bfa", fontSize: "0.82rem", display: "block", marginBottom: "0.4rem" }}>
+                          3. AI Hypotheses (Unverified)
+                        </strong>
+                        {analysis.ai_hypotheses && analysis.ai_hypotheses.length > 0 ? (
+                          <ul style={{ margin: 0, paddingLeft: "1.1rem", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                            {analysis.ai_hypotheses.map((hyp, i) => (
+                              <li key={i} style={{ marginBottom: "0.25rem" }}>{hyp}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--text-secondary)", lineHeight: 1.4 }}>
+                            {analysis.root_cause_hypothesis?.slice(0, 220) || "Hypothesis requires repository verification."}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 4. Unknowns & Missing Context */}
+                      <div className="card" style={{ padding: "0.85rem 1rem", borderLeft: "3px solid #f59e0b" }}>
+                        <strong style={{ color: "#fbbf24", fontSize: "0.82rem", display: "block", marginBottom: "0.4rem" }}>
+                          4. Unknowns & Missing Context
+                        </strong>
+                        {(analysis.unknowns && analysis.unknowns.length > 0) ? (
+                          <ul style={{ margin: 0, paddingLeft: "1.1rem", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                            {analysis.unknowns.map((unk, i) => (
+                              <li key={i} style={{ marginBottom: "0.25rem" }}>{unk}</li>
+                            ))}
+                          </ul>
+                        ) : analysis.assumptions?.length > 0 ? (
+                          <ul style={{ margin: 0, paddingLeft: "1.1rem", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                            {analysis.assumptions.map((assumption, index) => (
+                              <li key={index} style={{ marginBottom: "0.25rem" }}>{assumption}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>None identified.</span>
+                        )}
                       </div>
                     </div>
-                  )}
-
-                  {analysis.assumptions?.length > 0 && (
-                    <div className="card" style={{ padding: "0.85rem 1rem", borderColor: "rgba(245, 158, 11, 0.3)" }}>
-                      <strong style={{ color: "#fbbf24", fontSize: "0.82rem" }}>Unverified assumptions and limits</strong>
-                      <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.2rem", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
-                        {analysis.assumptions.map((assumption, index) => <li key={index}>{assumption}</li>)}
-                      </ul>
-                    </div>
-                  )}
+                  </div>
 
                   <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
                     Repository source index: <strong>{analysis.repository_index_status || "unknown"}</strong>
@@ -707,9 +1144,12 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   {/* Actionable Recommendations */}
                   {analysis.recommendations && analysis.recommendations.length > 0 && (
                     <div>
-                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em", display: "block", marginBottom: "0.5rem", fontWeight: 600 }}>
-                        Actionable Recommendations
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem", flexWrap: "wrap", gap: "0.5rem" }}>
+                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: 600 }}>
+                          Actionable Recommendations
+                        </span>
+                        {renderFieldProvenanceBadge(analysis.field_provenance?.recommended_solution, "Recommendations")}
+                      </div>
                       <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                         {analysis.recommendations.map((rec, i) => (
                           <div
@@ -761,44 +1201,95 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  marginBottom: "1.25rem",
+                  marginBottom: "1rem",
                   flexWrap: "wrap",
                   gap: "0.75rem",
                 }}
               >
                 <div>
-                  <h3 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Proposed Automated Code Fix</h3>
-                  <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                    AI-generated diff patch and regression test for verification
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <h3 style={{ fontSize: "1.05rem", fontWeight: 700, margin: 0 }}>Proposed Solution</h3>
+                    {renderFieldProvenanceBadge(analysis?.field_provenance?.recommended_solution, "Solution")}
+                  </div>
+                  <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                    Issue-specific fix, concrete implementation steps, diff patch, and validation tests
                   </p>
                 </div>
 
-                {!analysis && (
-                  <button className="btn btn-primary btn-sm" onClick={handleRunDiagnosis} disabled={loadingAnalysis}>
-                    <Sparkles size={14} />
-                    <span>Run Diagnosis to Generate Fix</span>
-                  </button>
-                )}
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={handleRunDiagnosis}
+                  disabled={loadingAnalysis}
+                >
+                  {loadingAnalysis ? (
+                    <>
+                      <Loader2 size={14} className="spinner" />
+                      <span>Diagnosing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={14} />
+                      <span>{analysis ? "Re-run Diagnosis" : "Run Diagnosis to Generate Fix"}</span>
+                    </>
+                  )}
+                </button>
               </div>
 
-              {!analysis?.proposed_code_patch ? (
+              {/* Read-Only Safety Advisory Banner */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "0.6rem",
+                  padding: "0.65rem 0.9rem",
+                  backgroundColor: "rgba(59, 130, 246, 0.08)",
+                  border: "1px solid rgba(59, 130, 246, 0.25)",
+                  borderRadius: "var(--radius-sm)",
+                  fontSize: "0.775rem",
+                  color: "#93c5fd",
+                  marginBottom: "1.25rem",
+                  lineHeight: 1.45,
+                }}
+              >
+                <AlertCircle size={15} style={{ flexShrink: 0, marginTop: "2px" }} />
+                <div>
+                  <strong>Read-Only Advisory:</strong> RepoMind is an analysis tool and does not automatically modify GitHub repositories or issues. Verify all suggested code changes and execute validation tests before applying.
+                </div>
+              </div>
+
+              {loadingAnalysis ? (
+                renderDiagnosisProgressCard(
+                  "Generating AI Proposed Solution & Patch...",
+                  "Formulating architectural fix, synthesizing unified diff patch, and writing verification tests."
+                )
+              ) : analysisError ? (
+                <div className="empty-state" style={{ padding: "3rem 1.5rem" }}>
+                  <AlertCircle size={36} style={{ color: "#f87171", marginBottom: "0.75rem" }} />
+                  <h4 className="empty-state-title" style={{ color: "#f87171" }}>Failed to Generate Proposed Solution</h4>
+                  <p className="empty-state-desc" style={{ color: "var(--text-secondary)", maxWidth: "540px" }}>
+                    {analysisError}
+                  </p>
+                  <button className="btn btn-primary btn-sm" onClick={handleRunDiagnosis} disabled={loadingAnalysis} style={{ marginTop: "1rem" }}>
+                    <Sparkles size={14} />
+                    <span>Retry Diagnosis</span>
+                  </button>
+                </div>
+              ) : !analysis?.proposed_code_patch && (!analysis?.implementation_steps || analysis.implementation_steps.length === 0) && !analysis?.fix_target_file && !analysis?.patch_explanation && !analysis?.solution_summary ? (
                 <div className="empty-state" style={{ padding: "3rem 1.5rem" }}>
                   <Wrench size={36} className="empty-state-icon" />
                   <h4 className="empty-state-title">{analysis ? "No Verified Patch Available" : "No Code Patch Generated"}</h4>
                   <p className="empty-state-desc">
-                    {analysis?.patch_explanation || "Run diagnosis to inspect the issue."}
+                    {analysis?.patch_explanation || "Run diagnosis to inspect the issue and generate a grounded proposal."}
                   </p>
-                  {!analysis && (
-                    <button className="btn btn-primary btn-sm" onClick={handleRunDiagnosis} disabled={loadingAnalysis}>
-                      <Sparkles size={14} />
-                      <span>Run Diagnosis</span>
-                    </button>
-                  )}
+                  <button className="btn btn-primary btn-sm" onClick={handleRunDiagnosis} disabled={loadingAnalysis} style={{ marginTop: "0.75rem" }}>
+                    <Sparkles size={14} />
+                    <span>Run Diagnosis to Generate Fix</span>
+                  </button>
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
                   {/* Target File */}
-                  {analysis.fix_target_file && (
+                  {analysis?.fix_target_file && (
                     <div
                       style={{
                         display: "flex",
@@ -809,16 +1300,67 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                         border: "1px solid var(--border-subtle)",
                         borderRadius: "var(--radius-sm)",
                         fontSize: "0.825rem",
+                        flexWrap: "wrap",
                       }}
                     >
                       <FileCode size={15} color="#818cf8" />
-                      <span style={{ color: "var(--text-muted)" }}>Target File:</span>
-                      <code style={{ color: "#ffffff", fontWeight: 600 }}>{analysis.fix_target_file}</code>
+                      <span style={{ color: "var(--text-muted)" }}>
+                        {analysis.fix_target_file.includes(",") ? "Target Files:" : "Target File:"}
+                      </span>
+                      {analysis.fix_target_file.split(",").map((f) => (
+                        <code key={f.trim()} style={{ color: "#ffffff", fontWeight: 600 }}>
+                          {f.trim()}
+                        </code>
+                      ))}
                     </div>
                   )}
 
-                  {/* Patch Explanation */}
-                  {analysis.patch_explanation && (
+                  {/* Implementation Steps */}
+                  {analysis?.implementation_steps && analysis.implementation_steps.length > 0 && (
+                    <div className="card" style={{ padding: "0.85rem 1rem", backgroundColor: "rgba(255, 255, 255, 0.02)" }}>
+                      <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em", display: "block", marginBottom: "0.5rem" }}>
+                        Concrete Implementation Steps
+                      </span>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                        {analysis.implementation_steps.map((step, idx) => (
+                          <div
+                            key={idx}
+                            style={{
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: "0.6rem",
+                              fontSize: "0.8125rem",
+                              color: "var(--text-primary)",
+                              lineHeight: 1.45,
+                            }}
+                          >
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: "20px",
+                                height: "20px",
+                                borderRadius: "50%",
+                                backgroundColor: "rgba(99, 102, 241, 0.2)",
+                                color: "#a5b4fc",
+                                fontSize: "0.7rem",
+                                fontWeight: 700,
+                                flexShrink: 0,
+                                marginTop: "1px",
+                              }}
+                            >
+                              {idx + 1}
+                            </span>
+                            <span>{step}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Patch Rationale & Design */}
+                  {analysis?.patch_explanation && (
                     <div
                       className="card"
                       style={{
@@ -828,50 +1370,52 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                       }}
                     >
                       <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#34d399", display: "block", marginBottom: "0.25rem" }}>
-                        Patch Rationale & Design
+                        Solution Rationale & Design
                       </span>
-                      <p style={{ fontSize: "0.825rem", color: "var(--text-primary)", lineHeight: 1.5 }}>
+                      <p style={{ fontSize: "0.825rem", color: "var(--text-primary)", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
                         {analysis.patch_explanation}
                       </p>
                     </div>
                   )}
 
                   {/* Unified Diff Patch Viewer */}
-                  <div>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        marginBottom: "0.4rem",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                        <Code2 size={14} color="#818cf8" />
-                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: 600 }}>
-                          Unified Code Diff Patch
-                        </span>
+                  {analysis?.proposed_code_patch && (
+                    <div>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginBottom: "0.4rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                          <Code2 size={14} color="#818cf8" />
+                          <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: 600 }}>
+                            Unified Code Diff Patch
+                          </span>
+                        </div>
+
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopy(analysis.proposed_code_patch!, "patch")}
+                          style={{ padding: "0.25rem 0.5rem", fontSize: "0.75rem" }}
+                        >
+                          {copiedPatch ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
+                          <span>{copiedPatch ? "Copied Patch!" : "Copy Patch"}</span>
+                        </button>
                       </div>
 
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleCopy(analysis.proposed_code_patch!, "patch")}
-                        style={{ padding: "0.25rem 0.5rem", fontSize: "0.75rem" }}
-                      >
-                        {copiedPatch ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
-                        <span>{copiedPatch ? "Copied Patch!" : "Copy Patch"}</span>
-                      </button>
+                      <div className="code-container" style={{ maxHeight: "300px" }}>
+                        {analysis.proposed_code_patch.split("\n").map((line, idx) =>
+                          renderDiffLine(line, idx)
+                        )}
+                      </div>
                     </div>
-
-                    <div className="code-container" style={{ maxHeight: "300px" }}>
-                      {analysis.proposed_code_patch.split("\n").map((line, idx) =>
-                        renderDiffLine(line, idx)
-                      )}
-                    </div>
-                  </div>
+                  )}
 
                   {/* Regression Test Code Block */}
-                  {analysis.verification_test_code && (
+                  {analysis?.verification_test_code && (
                     <div>
                       <div
                         style={{

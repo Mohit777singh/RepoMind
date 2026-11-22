@@ -26,3 +26,26 @@ class PaginatedIssuesResponse(BaseModel):
     page: int
     per_page: int
     total_pages: int
+
+class DuplicateMatch(BaseModel):
+    issue_id: int
+    issue_number: int
+    title: str
+    html_url: str
+    similarity_score: float
+    is_duplicate: bool
+    explanation: str
+
+class DuplicateIssuesResponse(BaseModel):
+    issue_id: int
+    issue_number: int
+    candidates: list[DuplicateMatch]
+
+class DraftReplyResponse(BaseModel):
+    issue_id: int
+    issue_number: int
+    draft_reply: str
+    is_draft: bool = True
+    referenced_files: list[str] = []
+    provider: str
+    model: str

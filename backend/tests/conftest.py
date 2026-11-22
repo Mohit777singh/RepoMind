@@ -4,6 +4,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import settings
 from app.database import Base, get_db
 from app.main import app
 from app.models.user import User
@@ -25,6 +26,11 @@ def enable_sqlite_foreign_keys(dbapi_connection, connection_record):
     cursor.close()
 
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine_test)
+
+@pytest.fixture(autouse=True)
+def default_mock_llm(monkeypatch):
+    """Ensures unit test suites use deterministic mock LLM provider without network dependence."""
+    monkeypatch.setattr(settings, "LLM_PRIMARY_PROVIDER", "mock")
 
 @pytest.fixture(scope="function")
 def db_session():
@@ -49,12 +55,15 @@ def client(db_session):
         yield test_client
     app.dependency_overrides.clear()
 
+# Precomputed argon2id hash for "securepass123" to optimize test suite execution
+PRECOMPUTED_HASH = "$argon2id$v=19$m=65536,t=3,p=4$R/W2lLnx+qVCeldzPw+Udw$jDeRBa6LcPqcXIxitmnyztNhujqz2XKQ+uxrOo8O3xM"
+
 @pytest.fixture
 def test_user(db_session):
     user = User(
         email="developer@repomind.io",
         username="repodev",
-        password_hash=get_password_hash("securepass123"),
+        password_hash=PRECOMPUTED_HASH,
         is_active=True,
     )
     db_session.add(user)

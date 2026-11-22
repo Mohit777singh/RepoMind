@@ -3,6 +3,7 @@ import logging
 import math
 import re
 from typing import Any
+import unicodedata
 import httpx
 from app.config import settings
 
@@ -26,6 +27,7 @@ CONCEPT_MAP: dict[str, str] = {}
 for concept, words in SEMANTIC_SYNONYMS.items():
     for w in words:
         CONCEPT_MAP[w.lower()] = concept
+
 
 def split_code_identifiers(text: str) -> list[str]:
     """
@@ -66,6 +68,7 @@ def split_code_identifiers(text: str) -> list[str]:
 
     return tokens
 
+
 class HybridEmbeddingProvider:
     """
     Built-in, zero-dependency, deterministic embedding provider.
@@ -104,46 +107,77 @@ class HybridEmbeddingProvider:
 
         return vec
 
+
 class EmbeddingService:
-    def __init__(self):
-        self.provider = settings.EMBEDDING_PROVIDER.lower()
+    def __init__(
+        self,
+        provider: str | None = None,
+        model: str | None = None,
+        ollama_base_url: str | None = None,
+    ):
+        self.provider = (provider or settings.EMBEDDING_PROVIDER).lower()
+        self.model = model or settings.EMBEDDING_MODEL
+        self.ollama_base_url = ollama_base_url or settings.OLLAMA_BASE_URL
         self.local_provider = HybridEmbeddingProvider(dim=EMBEDDING_DIM)
 
+    @property
+    def dimension(self) -> int:
+        if self.provider in ("local", "hybrid"):
+            return self.local_provider.dim
+        return 128
+
+    def normalize_text(self, text: str) -> str:
+        """Standardized preprocessing for consistent indexing and query embeddings."""
+        cleaned = unicodedata.normalize("NFC", text or "").replace("\r\n", "\n").replace("\r", "\n")
+        return cleaned.strip()
+
     async def get_embedding(self, text: str) -> list[float]:
-        if not text.strip():
+        cleaned = self.normalize_text(text)
+        if not cleaned:
             return [0.0] * EMBEDDING_DIM
 
-        if self.provider == "openai" and settings.OPENAI_API_KEY:
-            try:
-                return await self._get_openai_embedding(text)
-            except Exception as e:
-                logger.warning(f"OpenAI embedding call failed, falling back to local: {e}")
-                return self.local_provider.embed_text(text)
+        # 1. Local / Hybrid (Default zero-cost, local deterministic embeddings)
+        if self.provider in ("local", "hybrid"):
+            return self.local_provider.embed_text(cleaned)
 
+        # 2. Local Ollama embeddings model
+        elif self.provider == "ollama":
+            try:
+                emb = await self._get_ollama_embedding(cleaned)
+                if emb and len(emb) > 0:
+                    return emb
+            except Exception as e:
+                logger.warning(f"Ollama embedding call failed, falling back to local hybrid provider: {e}")
+                return self.local_provider.embed_text(cleaned)
+
+        # 3. Gemini embeddings (if configured)
         elif self.provider == "gemini" and settings.GEMINI_API_KEY:
             try:
-                return await self._get_gemini_embedding(text)
+                return await self._get_gemini_embedding(cleaned)
             except Exception as e:
                 logger.warning(f"Gemini embedding call failed, falling back to local: {e}")
-                return self.local_provider.embed_text(text)
+                return self.local_provider.embed_text(cleaned)
 
-        return self.local_provider.embed_text(text)
+        return self.local_provider.embed_text(cleaned)
 
-    async def _get_openai_embedding(self, text: str) -> list[float]:
-        url = "https://api.openai.com/v1/embeddings"
-        headers = {
-            "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
-            "Content-Type": "application/json",
-        }
+    async def _get_ollama_embedding(self, text: str) -> list[float]:
+        """Calls local Ollama embeddings API."""
+        url = f"{self.ollama_base_url.rstrip('/')}/api/embeddings"
         payload = {
-            "model": settings.OPENAI_EMBEDDING_MODEL,
-            "input": text[:8000],
+            "model": self.model or "nomic-embed-text",
+            "prompt": text[:4000],
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            res = await client.post(url, headers=headers, json=payload)
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(url, json=payload)
             res.raise_for_status()
             data = res.json()
-            return data["data"][0]["embedding"]
+            embedding = data.get("embedding", [])
+            # L2 normalize if not empty
+            if embedding:
+                norm = math.sqrt(sum(x * x for x in embedding))
+                if norm > 0:
+                    embedding = [x / norm for x in embedding]
+            return embedding
 
     async def _get_gemini_embedding(self, text: str) -> list[float]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key={settings.GEMINI_API_KEY}"

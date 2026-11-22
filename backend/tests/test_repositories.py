@@ -1,6 +1,7 @@
 import pytest
 from unittest.mock import AsyncMock, patch
 from sqlalchemy.exc import SQLAlchemyError
+from app.models.code_chunk import CodeChunk
 from app.models.code_index_status import CodeIndexStatus
 from app.models.issue import Issue
 from app.models.ingestion_job import IngestionJob
@@ -24,11 +25,12 @@ def test_parse_invalid_github_url():
         parse_github_repo("https://otherwebsite.com/owner/repo")
 
 def test_add_repository_creates_job_accepted(client, auth_headers):
-    res = client.post(
-        "/api/repositories",
-        headers=auth_headers,
-        json={"repo_url_or_name": "https://github.com/fastapi/fastapi"},
-    )
+    with patch("app.routers.repositories.IngestionService.run_ingestion_job", new_callable=AsyncMock):
+        res = client.post(
+            "/api/repositories",
+            headers=auth_headers,
+            json={"repo_url_or_name": "https://github.com/fastapi/fastapi"},
+        )
     assert res.status_code == 202
     data = res.json()
     assert data["status"] == "pending"
@@ -233,6 +235,18 @@ def test_delete_repository_cascades_owned_data_and_preserves_job_history(
         labels=[],
         html_url="https://github.com/owner/keep-target/pull/2",
     )
+    target_chunk = CodeChunk(
+        repository_id=repo.id,
+        file_path="src/index.ts",
+        chunk_hash="chunk_target_hash",
+        content="console.log('target')",
+    )
+    unrelated_chunk = CodeChunk(
+        repository_id=unrelated_repo.id,
+        file_path="src/keep.ts",
+        chunk_hash="chunk_unrelated_hash",
+        content="console.log('keep')",
+    )
     job = IngestionJob(
         user_id=test_user.id,
         repository_id=repo.id,
@@ -246,6 +260,8 @@ def test_delete_repository_cascades_owned_data_and_preserves_job_history(
         unrelated_issue,
         target_pr,
         unrelated_pr,
+        target_chunk,
+        unrelated_chunk,
         job,
     ])
     db_session.commit()
@@ -263,6 +279,9 @@ def test_delete_repository_cascades_owned_data_and_preserves_job_history(
     assert db_session.query(CodeIndexStatus).filter(
         CodeIndexStatus.repository_id == repo_id
     ).count() == 0
+    assert db_session.query(CodeChunk).filter(
+        CodeChunk.repository_id == repo_id
+    ).count() == 0
     assert db_session.query(Issue).filter(Issue.repository_id == repo_id).count() == 0
     assert db_session.query(PullRequest).filter(
         PullRequest.repository_id == repo_id
@@ -278,6 +297,9 @@ def test_delete_repository_cascades_owned_data_and_preserves_job_history(
     ).count() == 1
     assert db_session.query(CodeIndexStatus).filter(
         CodeIndexStatus.repository_id == unrelated_repo_id
+    ).count() == 1
+    assert db_session.query(CodeChunk).filter(
+        CodeChunk.repository_id == unrelated_repo_id
     ).count() == 1
     assert db_session.query(Issue).filter(
         Issue.repository_id == unrelated_repo_id
@@ -299,13 +321,19 @@ def test_delete_repository_rolls_back_on_database_error(
     )
     db_session.add(repo)
     db_session.flush()
+    chunk = CodeChunk(
+        repository_id=repo.id,
+        file_path="src/rollback.ts",
+        chunk_hash="rollback_hash",
+        content="console.log('rollback')",
+    )
     job = IngestionJob(
         user_id=test_user.id,
         repository_id=repo.id,
         repository_name=repo.full_name,
         status="completed",
     )
-    db_session.add(job)
+    db_session.add_all([chunk, job])
     db_session.commit()
     repo_id = repo.id
     job_id = job.id
@@ -319,5 +347,69 @@ def test_delete_repository_rolls_back_on_database_error(
     assert response.status_code == 500
     assert "database error" in response.json()["detail"].lower()
     assert db_session.query(Repository).filter(Repository.id == repo_id).count() == 1
+    assert db_session.query(CodeChunk).filter(CodeChunk.repository_id == repo_id).count() == 1
     retained_job = db_session.query(IngestionJob).filter(IngestionJob.id == job_id).one()
     assert retained_job.repository_id == repo_id
+
+def test_delete_repository_with_many_chunks_prevents_hydration_and_preserves_foreign_keys(
+    client, auth_headers, db_session, test_user
+):
+    # Create target repo with 150 code chunks and unrelated repo with 5 code chunks
+    target_repo = Repository(
+        user_id=test_user.id,
+        github_repo_id=553001,
+        full_name="owner/heavy-repo",
+        name="heavy-repo",
+        owner="owner",
+        html_url="https://github.com/owner/heavy-repo",
+    )
+    unrelated_repo = Repository(
+        user_id=test_user.id,
+        github_repo_id=553002,
+        full_name="owner/unrelated-heavy-repo",
+        name="unrelated-heavy-repo",
+        owner="owner",
+        html_url="https://github.com/owner/unrelated-heavy-repo",
+    )
+    db_session.add_all([target_repo, unrelated_repo])
+    db_session.flush()
+
+    chunks = [
+        CodeChunk(
+            repository_id=target_repo.id,
+            file_path=f"src/file_{i}.ts",
+            chunk_hash=f"hash_{i}",
+            content=f"export function fn{i}() {{ return {i}; }}",
+        )
+        for i in range(150)
+    ]
+    unrelated_chunks = [
+        CodeChunk(
+            repository_id=unrelated_repo.id,
+            file_path=f"src/unrelated_{i}.ts",
+            chunk_hash=f"unrelated_hash_{i}",
+            content=f"export function un{i}() {{ return {i}; }}",
+        )
+        for i in range(5)
+    ]
+    db_session.add_all(chunks + unrelated_chunks)
+    db_session.commit()
+
+    target_id = target_repo.id
+    unrelated_id = unrelated_repo.id
+
+    assert db_session.query(CodeChunk).filter(CodeChunk.repository_id == target_id).count() == 150
+    assert db_session.query(CodeChunk).filter(CodeChunk.repository_id == unrelated_id).count() == 5
+
+    # Delete heavy repository via API endpoint
+    response = client.delete(
+        f"/api/repositories/{target_id}",
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert db_session.query(Repository).filter(Repository.id == target_id).count() == 0
+    assert db_session.query(CodeChunk).filter(CodeChunk.repository_id == target_id).count() == 0
+
+    # Verify unrelated repository and chunks remain intact
+    assert db_session.query(Repository).filter(Repository.id == unrelated_id).count() == 1
+    assert db_session.query(CodeChunk).filter(CodeChunk.repository_id == unrelated_id).count() == 5

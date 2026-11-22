@@ -235,6 +235,14 @@ class IngestionService:
                 except Exception as diff_err:
                     logger.warning(f"Could not pre-enrich PR #{pr_obj.pr_number} with diffs: {diff_err}")
 
+            # Index repository issues and PRs for RAG
+            try:
+                from app.services.rag_service import RAGService
+                rag_service = RAGService()
+                await rag_service.index_repository_issues_and_prs(db, repository)
+            except Exception as rag_err:
+                logger.warning(f"RAG indexing skipped/failed for {repository.full_name}: {rag_err}")
+
             # Update job record to completed
             job.status = "completed"
             job.total_issues_ingested = ingested_count

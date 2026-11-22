@@ -7,7 +7,17 @@ from app.authorization import get_owned_repository
 from app.models.issue import Issue
 from app.models.repository import Repository
 from app.models.user import User
-from app.schemas.issue import IssueResponse, PaginatedIssuesResponse
+from app.schemas.issue import (
+    DraftReplyResponse,
+    DuplicateIssuesResponse,
+    DuplicateMatch,
+    IssueResponse,
+    PaginatedIssuesResponse,
+)
+from app.services.code_intelligence_service import CodeIntelligenceService
+from app.services.embedding_service import EmbeddingService
+from app.services.rag_service import RAGService
+
 from app.security import get_current_user
 
 router = APIRouter(tags=["Issues"])
@@ -120,3 +130,88 @@ def get_issue_by_number(
             detail=f"Issue #{issue_number} not found in repository",
         )
     return IssueResponse.model_validate(issue)
+
+
+@router.get("/issues/{issue_id}/duplicates", response_model=DuplicateIssuesResponse)
+async def get_duplicate_candidates(
+    issue_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    issue = (
+        db.query(Issue)
+        .join(Repository, Issue.repository_id == Repository.id)
+        .filter(Issue.id == issue_id, Repository.user_id == current_user.id)
+        .first()
+    )
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Issue with ID {issue_id} not found")
+
+    other_issues = (
+        db.query(Issue)
+        .filter(Issue.repository_id == issue.repository_id, Issue.id != issue.id)
+        .all()
+    )
+    if not other_issues:
+        return DuplicateIssuesResponse(issue_id=issue.id, issue_number=issue.issue_number, candidates=[])
+
+    embedding_service = EmbeddingService()
+    issue_emb = await embedding_service.get_embedding(f"{issue.title} {issue.body or ''}")
+
+    scored = []
+    for other in other_issues:
+        cand_emb = await embedding_service.get_embedding(f"{other.title} {other.body or ''}")
+        sim = embedding_service.cosine_similarity(issue_emb, cand_emb)
+        if sim >= 0.25:
+            scored.append((sim, other))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    top_candidates = [other for _, other in scored[:3]]
+
+    rag_service = RAGService()
+    llm_comparisons = await rag_service.compare_duplicates(db, issue, top_candidates)
+    comp_map = {c.get("candidate_issue_number"): c for c in llm_comparisons if isinstance(c, dict)}
+
+    results = []
+    for sim, cand in scored[:3]:
+        comp = comp_map.get(cand.issue_number, {})
+        results.append(
+            DuplicateMatch(
+                issue_id=cand.id,
+                issue_number=cand.issue_number,
+                title=cand.title,
+                html_url=cand.html_url,
+                similarity_score=round(sim, 3),
+                is_duplicate=bool(comp.get("is_duplicate", False)),
+                explanation=comp.get("explanation", f"Semantic similarity score {round(sim, 2)} with overlapping topics."),
+            )
+        )
+
+    return DuplicateIssuesResponse(issue_id=issue.id, issue_number=issue.issue_number, candidates=results)
+
+@router.get("/issues/{issue_id}/draft-reply", response_model=DraftReplyResponse)
+async def generate_draft_reply_endpoint(
+    issue_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    issue = (
+        db.query(Issue)
+        .join(Repository, Issue.repository_id == Repository.id)
+        .filter(Issue.id == issue_id, Repository.user_id == current_user.id)
+        .first()
+    )
+    if not issue:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Issue with ID {issue_id} not found")
+
+    code_intel = CodeIntelligenceService()
+    result = await code_intel.generate_draft_reply(db, issue, user_id=current_user.id)
+    return DraftReplyResponse(
+        issue_id=result["issue_id"],
+        issue_number=result["issue_number"],
+        draft_reply=result["draft_reply"],
+        is_draft=True,
+        referenced_files=result.get("referenced_files", []),
+        provider=result.get("provider", "ollama"),
+        model=result.get("model", "llama3.2"),
+    )

@@ -1,4 +1,5 @@
 from datetime import timezone
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.database import get_db
@@ -14,12 +15,15 @@ from app.schemas.issue_analysis import (
     IssueAnalysisResponse,
 )
 from app.security import get_current_user
+from app.services.llm_service import LLMServiceError
 from app.services.triage_service import TriageService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Issue Intelligence & Debugging"])
 
 @router.post("/issues/{issue_id}/diagnose", response_model=IssueAnalysisResponse)
-def diagnose_single_issue(
+async def diagnose_single_issue(
     issue_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -33,8 +37,18 @@ def diagnose_single_issue(
             detail=f"Issue with ID {issue_id} not found",
         )
 
-    triage_service = TriageService()
-    analysis = triage_service.diagnose_issue(issue, db)
+    try:
+        triage_service = TriageService()
+        analysis = await triage_service.diagnose_issue(issue, db)
+    except LLMServiceError as llm_err:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"AI Intelligence unavailable: {str(llm_err)}",
+        )
+    except Exception as err:
+        db.rollback()
+        raise err
 
     recs = (
         db.query(ActionRecommendation)
@@ -48,7 +62,7 @@ def diagnose_single_issue(
     return resp
 
 @router.get("/issues/{issue_id}/analysis", response_model=IssueAnalysisResponse)
-def get_issue_analysis(
+async def get_issue_analysis(
     issue_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -94,8 +108,18 @@ def get_issue_analysis(
         or content_changed
     ):
         # Run diagnosis on demand if not yet analyzed
-        triage_service = TriageService()
-        analysis = triage_service.diagnose_issue(issue, db)
+        try:
+            triage_service = TriageService()
+            analysis = await triage_service.diagnose_issue(issue, db)
+        except LLMServiceError as llm_err:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"AI Intelligence unavailable: {str(llm_err)}",
+            )
+        except Exception as err:
+            db.rollback()
+            raise err
 
     recs = (
         db.query(ActionRecommendation)
@@ -109,7 +133,7 @@ def get_issue_analysis(
     return resp
 
 @router.post("/repositories/{repo_id}/triage-all")
-def triage_all_repository_issues(
+async def triage_all_repository_issues(
     repo_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -120,11 +144,18 @@ def triage_all_repository_issues(
     triage_service = TriageService()
 
     count = 0
+    errors = 0
     for issue in issues:
-        triage_service.diagnose_issue(issue, db)
-        count += 1
+        try:
+            await triage_service.diagnose_issue(issue, db)
+            count += 1
+        except Exception as err:
+            logger.error(f"Failed to triage issue #{issue.issue_number} ({issue.id}): {err}")
+            db.rollback()
+            errors += 1
 
     return {
-        "message": f"Successfully analyzed and triaged {count} issues for repository '{repo.full_name}'",
+        "message": f"Successfully analyzed and triaged {count} issues for repository '{repo.full_name}'"
+        + (f" ({errors} issues failed)" if errors else ""),
         "total_analyzed": count,
     }

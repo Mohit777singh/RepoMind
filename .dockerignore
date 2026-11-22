@@ -1,0 +1,19 @@
+# Root Docker ignore
+.git
+.github
+.vscode
+.gemini
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.coverage
+htmlcov
+dist
+build
+node_modules
+.env
+*.log
+scratch
+repomind_backup_*.db

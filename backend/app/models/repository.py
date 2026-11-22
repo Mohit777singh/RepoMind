@@ -40,6 +40,7 @@ class Repository(Base):
         "CodeIndexStatus",
         back_populates="repository",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         uselist=False,
     )
     pull_requests = relationship(
@@ -56,6 +57,12 @@ class Repository(Base):
     )
     code_diffs = relationship(
         "CodeDiff",
+        back_populates="repository",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    code_chunks = relationship(
+        "CodeChunk",
         back_populates="repository",
         cascade="all, delete-orphan",
         passive_deletes=True,

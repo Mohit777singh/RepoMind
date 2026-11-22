@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 import re
 import logging
@@ -114,6 +115,55 @@ class GitHubClient:
             log_page_progress=True,
         )
 
+    @staticmethod
+    def _canonical_url(url: str) -> str:
+        parts = urlsplit(url)
+        query = sorted(parse_qsl(parts.query))
+        return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip('/'), urlencode(query), ''))
+
+    def _is_safe_pagination_url(self, next_url: str, initial_url: str) -> bool:
+        base_parts = urlsplit(self.BASE_URL)
+        next_parts = urlsplit(next_url)
+        init_parts = urlsplit(initial_url)
+
+        # Security check: scheme and host must strictly match api.github.com
+        if next_parts.scheme != base_parts.scheme or next_parts.netloc != base_parts.netloc:
+            return False
+
+        init_path = init_parts.path.rstrip('/')
+        next_path = next_parts.path.rstrip('/')
+
+        # Direct path match
+        if next_path == init_path:
+            return True
+
+        # Extract target resource tail from initial endpoint
+        repos_match = re.match(r'^/repos/([^/]+)/([^/]+)/(.+)$', init_path)
+        numeric_repo_match = re.match(r'^/repositories/(\d+)/(.+)$', init_path)
+
+        if repos_match:
+            owner, repo, expected_tail = repos_match.group(1), repos_match.group(2), repos_match.group(3)
+            # Allowed next_path shapes:
+            # 1. Same repo path: /repos/{owner}/{repo}/{expected_tail}
+            if next_path == f'/repos/{owner}/{repo}/{expected_tail}':
+                return True
+            # 2. Canonical numeric repo id path returned by GitHub: /repositories/\d+/{expected_tail}
+            next_numeric_match = re.match(r'^/repositories/\d+/(.+)$', next_path)
+            if next_numeric_match and next_numeric_match.group(1) == expected_tail:
+                return True
+            return False
+
+        elif numeric_repo_match:
+            repo_id, expected_tail = numeric_repo_match.group(1), numeric_repo_match.group(2)
+            if next_path == f'/repositories/{repo_id}/{expected_tail}':
+                return True
+            next_repos_match = re.match(r'^/repos/([^/]+)/([^/]+)/(.+)$', next_path)
+            if next_repos_match and next_repos_match.group(3) == expected_tail:
+                return True
+            return False
+
+        return False
+
     async def _get_paginated_items(
         self,
         url: str,
@@ -125,23 +175,59 @@ class GitHubClient:
         items: list[dict[str, Any]] = []
         visited_urls: set[str] = set()
         page_count = 0
+        initial_url = url
         initial_params = dict(params or {})
-        endpoint_path = urlsplit(url).path
-        base_parts = urlsplit(self.BASE_URL)
+        max_retries = 3
         async with httpx.AsyncClient(timeout=20.0, trust_env=False) as client:
             while url:
-                if url in visited_urls:
+                canonical = self._canonical_url(url)
+                if canonical in visited_urls:
                     raise GitHubAPIError(
                         f"GitHub returned a repeated pagination link while fetching {context}."
                     )
-                visited_urls.add(url)
-                response = await client.get(
-                    url,
-                    headers=self.headers,
-                    params=params,
-                )
+                visited_urls.add(canonical)
+
+                # Bounded retry loop for transient network/server errors
+                response = None
+                for attempt in range(max_retries):
+                    try:
+                        response = await client.get(
+                            url,
+                            headers=self.headers,
+                            params=params,
+                        )
+                        # Retry transient 5xx server errors
+                        if response.status_code in (500, 502, 503, 504) and attempt < max_retries - 1:
+                            logger.warning(
+                                "GitHub transient error %d fetching %s (attempt %d/%d). Retrying...",
+                                response.status_code,
+                                context,
+                                attempt + 1,
+                                max_retries,
+                            )
+                            await asyncio.sleep(0.5 * (2**attempt))
+                            continue
+                        break
+                    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                        if attempt < max_retries - 1:
+                            logger.warning(
+                                "GitHub network/timeout error fetching %s: %s (attempt %d/%d). Retrying...",
+                                context,
+                                exc,
+                                attempt + 1,
+                                max_retries,
+                            )
+                            await asyncio.sleep(0.5 * (2**attempt))
+                            continue
+                        raise GitHubAPIError(
+                            f"GitHub request timed out or network error while fetching {context}: {exc}"
+                        ) from exc
+
                 params = None
                 page_count += 1
+                if response is None:
+                    raise GitHubAPIError(f"Failed to fetch {context}.")
+
                 if response.is_error:
                     if log_page_progress:
                         logger.warning(
@@ -191,11 +277,7 @@ class GitHubClient:
                         len(page_data),
                         bool(next_link),
                     )
-                if not next_link and re.search(
-                    r"\brel\s*=\s*[\"']?next\b",
-                    link_header,
-                    re.IGNORECASE,
-                ):
+                if not next_link and re.search(r"\brel\s*=\s*['\"]?next\b", link_header, re.IGNORECASE):
                     raise GitHubAPIError(
                         f"GitHub returned an invalid pagination link while fetching {context}."
                     )
@@ -215,12 +297,7 @@ class GitHubClient:
                     )
                     continue
                 next_link = urljoin(url, next_link)
-                next_parts = urlsplit(next_link)
-                if (
-                    next_parts.scheme != base_parts.scheme
-                    or next_parts.netloc != base_parts.netloc
-                    or next_parts.path != endpoint_path
-                ):
+                if not self._is_safe_pagination_url(next_link, initial_url):
                     raise GitHubAPIError(
                         f"GitHub returned an unexpected pagination link while fetching {context}."
                     )
@@ -303,6 +380,41 @@ class GitHubClient:
 
         return files
 
+    @staticmethod
+    def _get_tree_via_git(owner: str, repo: str) -> list[dict[str, Any]]:
+        """Fallback to git clone metadata when GitHub API tree endpoint is rate limited."""
+        try:
+            import os
+            import shutil
+            import subprocess
+            import tempfile
+            tmp_parent = tempfile.mkdtemp(prefix=f"repomind_{owner}_{repo}_")
+            tmp_dir = os.path.join(tmp_parent, f"{owner}_{repo}")
+            subprocess.run(
+                ["git", "clone", "--depth", "1", "--filter=blob:none", "--no-checkout", f"https://github.com/{owner}/{repo}.git", tmp_dir],
+                capture_output=True,
+                check=True,
+                timeout=30,
+            )
+            tree_res = subprocess.run(
+                ["git", "-C", tmp_dir, "ls-tree", "-r", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=15,
+            )
+            entries = []
+            for line in tree_res.stdout.strip().splitlines():
+                parts = line.split(None, 3)
+                if len(parts) == 4:
+                    mode, type_, sha, path = parts
+                    entries.append({"mode": mode, "type": type_, "sha": sha, "path": path, "size": 0})
+            shutil.rmtree(tmp_parent, ignore_errors=True)
+            return entries
+        except Exception as e:
+            logger.warning(f"Git CLI tree fallback failed for {owner}/{repo}: {e}")
+            return []
+
     async def get_repository_tree(
         self, owner: str, repo: str, default_branch: str = "main"
     ) -> list[dict[str, Any]]:
@@ -316,6 +428,19 @@ class GitHubClient:
                 # Fallback to master
                 url_master = f"{self.BASE_URL}/repos/{owner}/{repo}/git/trees/master?recursive=1"
                 response = await client.get(url_master, headers=self.headers)
+            elif response.status_code == 401 and "Authorization" in self.headers:
+                # If authentication failed due to invalid token, retry unauthenticated for public repos
+                unauth_headers = {k: v for k, v in self.headers.items() if k != "Authorization"}
+                response = await client.get(url, headers=unauth_headers)
+                if response.status_code == 404 and default_branch == "main":
+                    url_master = f"{self.BASE_URL}/repos/{owner}/{repo}/git/trees/master?recursive=1"
+                    response = await client.get(url_master, headers=unauth_headers)
+
+            if response.status_code == 403:
+                # REST API rate limited - fall back to Git CLI shallow metadata if available
+                git_tree = self._get_tree_via_git(owner, repo)
+                if git_tree:
+                    return git_tree
 
             if response.is_error:
                 self._handle_response_error(response, f"{owner}/{repo} tree")
@@ -338,4 +463,16 @@ class GitHubClient:
             response = await client.get(raw_url, headers=headers)
             if response.status_code == 200:
                 return response.text
+            # If authenticated request failed (e.g. 401/404 due to invalid token), retry unauthenticated
+            if headers and response.status_code in (401, 403, 404):
+                unauth_response = await client.get(raw_url)
+                if unauth_response.status_code == 200:
+                    return unauth_response.text
+            # Fallback to master/main ref if HEAD was used and failed
+            if ref == "HEAD":
+                for fallback_ref in ("master", "main"):
+                    fallback_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{fallback_ref}/{path}"
+                    fallback_res = await client.get(fallback_url)
+                    if fallback_res.status_code == 200:
+                        return fallback_res.text
             return None

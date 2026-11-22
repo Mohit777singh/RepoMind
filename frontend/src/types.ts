@@ -122,6 +122,11 @@ export interface IssueAnalysis {
   priority: "P0_CRITICAL" | "P1_HIGH" | "P2_MEDIUM" | "P3_LOW" | string;
   confidence: number;
   model_version: string;
+  triage_source?: "ai_langgraph" | "partial_fallback" | "deterministic_fallback" | string;
+  field_provenance?: Record<string, string>;
+  llm_provider?: string;
+  llm_model?: string;
+  fallback_used?: boolean;
   root_cause_hypothesis: string | null;
   error_type: string | null;
   stack_trace_detected: boolean;
@@ -145,6 +150,19 @@ export interface IssueAnalysis {
   proposed_code_patch: string | null;
   verification_test_code: string | null;
   patch_explanation: string | null;
+  solution_summary?: string | null;
+  implementation_steps?: string[];
+  reporter_claims?: { kind: string; label: string; value: string; url?: string }[];
+  repository_facts?: {
+    citation: string;
+    file_path: string;
+    lines: string;
+    snippet: string;
+    matched_terms: string[];
+    commit_sha?: string | null;
+  }[];
+  ai_hypotheses?: string[];
+  unknowns?: string[];
   analyzed_at: string;
   recommendations: ActionRecommendation[];
 }
@@ -304,3 +322,47 @@ export interface GlobalSearchResponse {
   investigations?: SearchResultInvestigation[];
 }
 
+export interface ChatMessage {
+  id: number;
+  conversation_id: number;
+  role: "user" | "assistant";
+  content: string;
+  message_metadata?: {
+    citations?: CodeCitation[];
+    evidence_sufficient?: boolean;
+    is_error?: boolean;
+    repository_id?: number | null;
+    repository_name?: string | null;
+  } | null;
+  created_at: string;
+}
+
+export interface ConversationSummary {
+  id: number;
+  user_id: number;
+  repository_id: number | null;
+  repository_name: string | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  last_message_preview: string | null;
+}
+
+export interface ConversationDetail {
+  id: number;
+  user_id: number;
+  repository_id: number | null;
+  repository_name: string | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: ChatMessage[];
+}
+
+export interface ConversationListResponse {
+  items: ConversationSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}

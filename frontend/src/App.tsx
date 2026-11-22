@@ -12,6 +12,7 @@ import {
   getStoredUser,
 } from "./api";
 import { AddRepositoryModal } from "./components/AddRepositoryModal";
+import { ChatExplorer } from "./components/ChatExplorer";
 import { AuthModal } from "./components/AuthModal";
 import { CommandPalette } from "./components/CommandPalette";
 import { IssueDetailModal } from "./components/IssueDetailModal";
@@ -38,7 +39,7 @@ export const App: React.FC = () => {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [currentView, setCurrentView] = useState<"repositories" | "issues" | "pulls">("repositories");
+  const [currentView, setCurrentView] = useState<"repositories" | "issues" | "pulls" | "chat">("repositories");
   const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
 
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -65,6 +66,7 @@ export const App: React.FC = () => {
       apiGetMe()
         .then((fetchedUser) => {
           setUser(fetchedUser);
+          setAuthModalOpen(false);
           loadRepositories();
         })
         .catch(() => {
@@ -378,8 +380,19 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* View Switcher: Repository List or Issue Explorer */}
-          {selectedRepo ? (
+          {/* View Switcher: Chat Explorer, Issue Explorer, or Repository List */}
+          {currentView === "chat" ? (
+            <ChatExplorer
+              user={user}
+              repositories={repositories}
+              selectedRepo={selectedRepo}
+              onSelectRepo={(repo) => setSelectedRepo(repo)}
+              onOpenAuth={(mode) => {
+                setAuthMode(mode);
+                setAuthModalOpen(true);
+              }}
+            />
+          ) : selectedRepo ? (
             <IssueExplorer
               repository={selectedRepo}
               onBack={() => {

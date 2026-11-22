@@ -8,7 +8,16 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database import Base, engine, migrate_user_ownership
 import app.models  # noqa: F401
-from app.routers import analysis, auth, issues, jobs, pull_requests, repositories, search
+from app.routers import (
+    analysis,
+    auth,
+    conversations,
+    issues,
+    jobs,
+    pull_requests,
+    repositories,
+    search,
+)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -30,7 +39,7 @@ app = FastAPI(
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS + ["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -42,7 +51,7 @@ def root():
     return {
         "name": "RepoMind API",
         "description": "Open-Source Project Intelligence & Issue Triage Agent",
-        "evaluation": "Evaluation 1",
+        "version": "1.0.0",
         "status": "online",
         "docs_url": "/docs",
     }
@@ -65,6 +74,7 @@ api_router.include_router(jobs.router)
 api_router.include_router(analysis.router)
 api_router.include_router(pull_requests.router)
 api_router.include_router(search.router)
+api_router.include_router(conversations.router)
 
 app.include_router(api_router)
 
@@ -72,4 +82,3 @@ app.include_router(api_router)
 frontend_dist = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 if frontend_dist.exists() and (frontend_dist / "index.html").exists():
     app.mount("/app", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
-

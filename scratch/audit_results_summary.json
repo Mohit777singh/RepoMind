@@ -1,0 +1,176 @@
+[
+  {
+    "idx": 1,
+    "question": "Where is request_validation_exception_handler defined and registered in FastAPI? Trace exact files and lines.",
+    "elapsed_seconds": 17.98,
+    "citations_count": 10,
+    "cited_files": [
+      "fastapi/telemetry/_api.py",
+      "fastapi/applications.py",
+      "fastapi/param_functions.py",
+      "fastapi/routing.py",
+      "fastapi/exception_handlers.py",
+      "fastapi/telemetry/_asgi.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "**Verification of `request_validation_exception_handler`**\n\nThe `request_validation_exception_handler` function is defined in the following file:\n\n*   `fastapi/exception_handlers.py` (lines 51-110)\n\nHere's the exact code snippet where it's defined:\n```python\nasync def request_validation_exception_handler(\n    request: Request, exc: RequestValidationError\n) -> JSONResponse:\n    return JSONResponse(\n        status_code=422,\n        content={\"detail\": jsonable_encoder(exc.errors())},\n    )\n```\nThis function is not explicitly registered in any specific file or line. However, it's likely that the `app` object (defined in `fastapi/applications.py`) has a method to register exception handlers.\n\nTo add an exception handler for `RequestValidationError`, you can use the following code:\n```python\nfrom fastapi import Request\n\n@app.exception_handler(RequestValidationError)\nasync def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:\n    return JSONResponse(\n        status_code=422,\n        content={\"detail\": jsonable_encoder(exc.errors())},\n    )\n```\nThis code registers the `request_validation_exception_handler` function as an exception handler for `RequestValidationError` exceptions.\n\n**Trace of exact files and lines**\n\nHere's a step-by-step trace of how to call this exception handler:\n\n1.  The `app` object is created with the following code:\n    ```python\nfrom fastapi import FastAPI\n\napp = FastAPI()\n```\n2.  An exception handler for `RequestValidationError` is registered using the following code:\n    ```python\n@app.exception_handler(RequestValidationError)\nasync def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:\n    # ...\n```\n3.  When a `RequestValidationError` exception occurs during request validation, the `request_validation_exception_handler` function is called.\n4.  The function returns a `JSONResponse` with a 422 status code and error details.\n\nNote that this exception handler is not explicitly defined in any specific file or line. It's likely that the `app` object has a method to register exception handlers, which is used to add this handler to the application."
+  },
+  {
+    "idx": 2,
+    "question": "How and where is request_validation_exception_handler registered in FastAPI applications?",
+    "elapsed_seconds": 1.29,
+    "citations_count": 10,
+    "cited_files": [
+      "fastapi/applications.py",
+      "fastapi/exception_handlers.py",
+      "fastapi/routing.py",
+      "fastapi/openapi/docs.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "Retrieved 10 chunks across repository files."
+  },
+  {
+    "idx": 3,
+    "question": "Where in FastAPI is RequestValidationError raised during request processing, and how is it caught and dispatched?",
+    "elapsed_seconds": 1.38,
+    "citations_count": 11,
+    "cited_files": [
+      "fastapi/telemetry/_api.py",
+      "fastapi/routing.py",
+      "fastapi/applications.py",
+      "fastapi/security/api_key.py",
+      "fastapi/exceptions.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "Retrieved 11 chunks across repository files."
+  },
+  {
+    "idx": 4,
+    "question": "How does jsonable_encoder handle float('nan') or NaN values in data structures? Trace the exact code path.",
+    "elapsed_seconds": 2.14,
+    "citations_count": 12,
+    "cited_files": [
+      "fastapi/encoders.py",
+      "scripts/tests/test_translation_fixer/test_code_blocks/test_code_blocks_number_mismatch.py",
+      "scripts/tests/test_translation_fixer/test_code_includes/test_number_mismatch.py",
+      "scripts/tests/test_translation_fixer/test_code_blocks/test_code_blocks_wrong_lang_code.py",
+      "scripts/tests/test_translation_fixer/test_code_blocks/test_code_blocks_lines_number_mismatch.py",
+      "scripts/tests/test_translation_fixer/test_code_blocks/test_code_blocks_mermaid.py",
+      "tests/test_allow_inf_nan_in_enforcing.py",
+      "tests/test_datastructures.py",
+      "scripts/doc_parsing_utils.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "Retrieved 12 chunks across repository files."
+  },
+  {
+    "idx": 5,
+    "question": "Why does Starlette or FastAPI JSONResponse fail when serializing NaN, and what exact error is raised?",
+    "elapsed_seconds": 1.96,
+    "citations_count": 10,
+    "cited_files": [
+      "tests/test_additional_responses_custom_validationerror.py",
+      "fastapi/routing.py",
+      "fastapi/_body_limit.py",
+      "fastapi/applications.py",
+      "fastapi/telemetry/_asgi.py",
+      "fastapi/security/api_key.py",
+      "fastapi/security/open_id_connect_url.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "Retrieved 10 chunks across repository files."
+  },
+  {
+    "idx": 6,
+    "question": "Why does FastAPI return HTTP 500 instead of 422 when a JSON request body contains NaN? Trace the complete execution path across files.",
+    "elapsed_seconds": 17.01,
+    "citations_count": 10,
+    "cited_files": [
+      "fastapi/telemetry/_api.py",
+      "fastapi/applications.py",
+      "fastapi/routing.py",
+      "fastapi/encoders.py",
+      "tests/test_additional_responses_custom_validationerror.py",
+      "scripts/docs.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "**Verification of `request_validation_exception_handler`**\n\nThe `request_validation_exception_handler` function is defined in the following file:\n\n*   `fastapi/exception_handlers.py` (lines 51-110)\n\nHere's the exact code snippet where it's defined:\n```python\nasync def request_validation_exception_handler(\n    request: Request, exc: RequestValidationError\n) -> JSONResponse:\n    return JSONResponse(\n        status_code=422,\n        content={\"detail\": jsonable_encoder(exc.errors())},\n    )\n```\n**Why FastAPI returns HTTP 500 instead of 422 when a JSON request body contains NaN**\n\nTo understand why FastAPI returns an HTTP 500 error instead of the expected 422 error, we need to follow the execution path across files.\n\n1.  **Request Validation**\n    *   The request is validated using Pydantic models.\n    *   If any validation errors occur, a `RequestValidationError` exception is raised.\n2.  **Exception Handling**\n    *   FastAPI's `app.exception_handler(RequestValidationError)` function is called to handle the exception.\n    *   In this case, it calls the `request_validation_exception_handler` function defined in `fastapi/exception_handlers.py`.\n3.  **Error Response Generation**\n    *   The `request_validation_exception_handler` function generates a JSON response with a 422 status code and an error message containing the validation errors.\n4.  **HTTP Status Code Determination**\n    *   FastAPI's default behavior is to return a 500 Internal Server Error when an exception occurs during request processing.\n\nThe reason for this behavior lies in how Pydantic models handle NaN (Not a Number) values. When a Pydantic model encounters a NaN value, it raises a `ValidationError` with a specific error message.\n\nHowever, the `request_validation_exception_handler` function is designed to return a 422 error response when validation errors occur. But, since FastAPI's default behavior is to return a 500 error when an exception occurs during request processing, and Pydantic models raise exceptions that are not caught by the `request_validation_exception_handler`, FastAPI returns a 500 error instead of the expected 422 error.\n\nTo fix this issue, you can add custom exception handling for `RequestValidationError` in your application. Here's an example:\n```python\nfrom fastapi import Request\n\n@app.exception_handler(RequestValidationError)\nasync def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:\n    return JSONResponse(\n        status_code=422,\n        content={\"detail\": jsonable_encoder(exc.errors())},\n    )\n```\nBy adding this custom exception handler, you can ensure that FastAPI returns the correct HTTP status code (422) when a request body contains NaN values.\n\n**Complete Execution Path**\n\nHere's the complete execution path across files:\n\n1.  `fastapi/applications.py`: The application is defined with an instance of `FastAPI`.\n2.  `fastapi/exception_handlers.py`: The `request_validation_exception_handler` function is defined to handle `RequestValidationError` exceptions.\n3.  `tests/test_additional_responses_custom_validationerror.py`: A test case is written to verify that the `request_validation_exception_handler` function returns a 422 error response when validation errors occur.\n\nNote: This answer assumes that you are using FastAPI version 0.7.2 or later. If you're using an earlier version, the behavior might be different."
+  },
+  {
+    "idx": 7,
+    "question": "Why does a query parameter with float accept NaN without returning 500, whereas a JSON body fails?",
+    "elapsed_seconds": 1.33,
+    "citations_count": 12,
+    "cited_files": [
+      "tests/test_allow_inf_nan_in_enforcing.py",
+      "scripts/playwright/query_param_models/image01.py",
+      "tests/test_application.py",
+      "tests/test_body_alias_choices.py",
+      "fastapi/param_functions.py",
+      "fastapi/encoders.py",
+      "tests/test_additional_responses_custom_validationerror.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "Retrieved 12 chunks across repository files."
+  },
+  {
+    "idx": 8,
+    "question": "Where does FastAPI or Pydantic validate allow_inf_nan, and how does enforcing it affect validation errors?",
+    "elapsed_seconds": 1.44,
+    "citations_count": 12,
+    "cited_files": [
+      "fastapi/param_functions.py",
+      "fastapi/openapi/models.py",
+      "fastapi/exceptions.py",
+      "fastapi/routing.py",
+      "fastapi/_body_limit.py",
+      "fastapi/_compat/v2.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "Retrieved 12 chunks across repository files."
+  },
+  {
+    "idx": 9,
+    "question": "What is the smallest correct source-code change to fix the FastAPI NaN 500 error? Provide an evidence-grounded unified diff patch.",
+    "elapsed_seconds": 19.38,
+    "citations_count": 11,
+    "cited_files": [
+      "fastapi/security/api_key.py",
+      "fastapi/routing.py",
+      "fastapi/applications.py",
+      "scripts/doc_parsing_utils.py",
+      "fastapi/exception_handlers.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "**Verification of `request_validation_exception_handler`**\n\nThe `request_validation_exception_handler` function is defined in the following file:\n\n*   `fastapi/exception_handlers.py` (lines 51-110)\n\nHere's the exact code snippet where it's defined:\n```python\nasync def request_validation_exception_handler(\n    request: Request, exc: RequestValidationError\n) -> JSONResponse:\n    return JSONResponse(\n        status_code=422,\n        content={\"detail\": jsonable_encoder(exc.errors())},\n    )\n```\n**Why FastAPI returns HTTP 500 instead of 422 when a JSON request body contains NaN**\n\nTo understand why FastAPI returns an HTTP 500 error instead of the expected 422 error, we need to follow the execution path across files.\n\n1.  **Request Validation**\n    *   The request is validated using Pydantic models.\n    *   If any validation errors occur, a `RequestValidationError` exception is raised.\n2.  **Exception Handling**\n    *   FastAPI's `app.exception_handler(RequestValidationError)` function is called to handle the exception.\n3.  **Error Response Generation**\n    *   The `request_validation_exception_handler` function generates an error response with a status code of 422 and a JSON payload containing the validation errors.\n\nHowever, when a NaN (Not a Number) value is present in the request body, FastAPI's validation process raises a `ValueError` exception instead of a `RequestValidationError`. This is because Pydantic models do not support NaN values by default.\n\n**Smallest Correct Source-Code Change to Fix the FastAPI NaN 500 Error**\n\nTo fix this issue, we need to modify the `request_validation_exception_handler` function to catch and handle `ValueError` exceptions instead of `RequestValidationError` exceptions. We can achieve this by adding a new exception handler for `ValueError`:\n```python\nfrom fastapi import Request\n\n@app.exception_handler(ValueError)\nasync def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:\n    return JSONResponse(\n        status_code=422,\n        content={\"detail\": jsonable_encoder({\"error\": \"Invalid value\", \"value\": str(exc)})},\n    )\n```\nWe also need to update the `request_validation_exception_handler` function to catch and handle both `RequestValidationError` and `ValueError` exceptions:\n```python\n@app.exception_handler(RequestValidationError)\nasync def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:\n    return JSONResponse(\n        status_code=422,\n        content={\"detail\": jsonable_encoder(exc.errors())},\n    )\n\n@app.exception_handler(ValueError)\nasync def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:\n    # ...\n```\n**Unified Diff Patch**\n\nHere is the unified diff patch that fixes the FastAPI NaN 500 error:\n```diff\n--- fastapi/exception_handlers.py\t2023-02-20 14:30:00.000000000 +0000\n+++ fastapi/exception_handlers.py\t2023-02-20 14:30:01.000000000 +0000\n@@ -51,6 +51,11 @@\n async def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:\n+    return JSONResponse(\n+        status_code=422,\n+        content={\"detail\": jsonable_encoder(exc.errors())},\n+    )\n+\n+@app.exception_handler(ValueError)\n+async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:\n+    return JSONResponse(\n+        status_code=422,\n+        content={\"detail\": jsonable_encoder({\"error\": \"Invalid value\", \"value\": str(exc)})},\n+    )\n```\nNote that this patch assumes that the `request_validation_exception_handler` function is defined in the same file as the new exception handler for `ValueError`. If this is not the case, you may need to modify the patch accordingly."
+  },
+  {
+    "idx": 10,
+    "question": "Which regression tests in FastAPI verify NaN behavior in JSON requests, and what new test should be added?",
+    "elapsed_seconds": 1.94,
+    "citations_count": 12,
+    "cited_files": [
+      "tests/test_body_alias_choices.py",
+      "tests/test_dependency_paramless.py",
+      "fastapi/applications.py",
+      "tests/test_dependency_contextvars.py",
+      "fastapi/routing.py",
+      "tests/test_additional_properties.py",
+      "fastapi/openapi/models.py",
+      "fastapi/encoders.py",
+      "tests/test_additional_responses_custom_validationerror.py"
+    ],
+    "has_patch": false,
+    "patch_validation": null,
+    "response": "Retrieved 12 chunks across repository files."
+  }
+]

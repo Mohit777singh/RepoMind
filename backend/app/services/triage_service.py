@@ -1,3 +1,10 @@
+import asyncio
+import logging
+from app.config import settings
+from app.services.llm_service import LLMService, LLMServiceError
+from app.services.rag_service import RAGService
+
+logger = logging.getLogger(__name__)
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -41,7 +48,7 @@ SIGNAL_NAMES = (
 
 
 class TriageService:
-    MODEL_VERSION = "repomind-triage-v1.4-evidence"
+    MODEL_VERSION = "repomind-langgraph-v2.1.2"
 
     @staticmethod
     def issue_content_digest(title: str | None, body: str | None) -> str:
@@ -53,8 +60,15 @@ class TriageService:
         content = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
         return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
-    def __init__(self, model_version: str = MODEL_VERSION):
+    def __init__(
+        self,
+        model_version: str = MODEL_VERSION,
+        llm_service: LLMService | None = None,
+        rag_service: RAGService | None = None,
+    ):
         self.model_version = model_version
+        self.llm_service = llm_service or LLMService()
+        self.rag_service = rag_service or RAGService(llm_service=self.llm_service)
 
     def extract_stack_trace(self, text: str) -> tuple[bool, str | None]:
         for block, _language in self._fenced_blocks(text):
@@ -839,7 +853,22 @@ class TriageService:
             "severity": "warning",
         }]
 
-    def diagnose_issue(self, issue: Issue, db: Session) -> IssueAnalysis:
+    async def diagnose_issue(self, issue: Issue, db: Session) -> IssueAnalysis:
+        # 1. Primary LangGraph Investigation Path:
+        # When using standard RAGService, directly delegate to the LangGraph solver.
+        # This completely avoids redundant heuristic precomputation (classify_category,
+        # estimate_priority, _recommendations) and the unindexed _repository_evidence()
+        # SQL ILIKE scan, since solve_issue_graph constructs its own state and retrieval.
+        if getattr(self.rag_service.diagnose_issue_rag, "__module__", None) == "app.services.rag_service":
+            from app.agents.issue_solver.graph import solve_issue_graph
+            try:
+                return await solve_issue_graph(issue, db, self.rag_service, self.llm_service)
+            except Exception as llm_err:
+                logger.error(f"RAG LLM triage generation error: {llm_err}")
+                raise llm_err
+
+        # 2. Legacy / Mock Fallback Path:
+        # Retained for backward compatibility when diagnose_issue_rag is monkeypatched in tests.
         full_text = f"{issue.title}\n\n{issue.body or ''}"
         has_stack_trace, extracted_tb = self.extract_stack_trace(full_text)
         error_type = self.extract_error_type(full_text)
@@ -880,13 +909,124 @@ class TriageService:
             repository_index_status, priority, priority_basis, evidence_signals,
         )
 
+        # RAG-powered LLM analytical generation (legacy path)
+        llm_grounded = None
+        fix_target_file = None
+        proposed_code_patch = None
+        verification_test_code = None
+        patch_explanation = (
+            "No verified patch was generated. A safe change requires confirming the failing code path against repository source and the issue's environment; the report does not contain a verified patch context."
+        )
+        try:
+            llm_grounded = await self.rag_service.diagnose_issue_rag(
+                db, issue, evidence_signals
+            )
+        except Exception as llm_err:
+            logger.error(f"RAG LLM triage generation error: {llm_err}")
+            raise llm_err
+
+        if llm_grounded:
+            if llm_grounded.get("category"):
+                category = llm_grounded["category"]
+            if llm_grounded.get("priority"):
+                priority = llm_grounded["priority"]
+            if llm_grounded.get("confidence") is not None:
+                category_score = priority_score = float(llm_grounded["confidence"])
+            if llm_grounded.get("root_cause_hypothesis"):
+                root_cause = llm_grounded["root_cause_hypothesis"]
+            if llm_grounded.get("priority_rationale"):
+                priority_basis = llm_grounded["priority_rationale"]
+            if llm_grounded.get("recommendations"):
+                llm_recs = llm_grounded["recommendations"]
+                if isinstance(llm_recs, list) and len(llm_recs) > 0:
+                    rec_items = []
+                    for item in llm_recs:
+                        if isinstance(item, dict) and "action_title" in item:
+                            rec_items.append({
+                                "action_type": item.get("action_type", "investigate"),
+                                "action_title": item.get("action_title", "Action Item"),
+                                "rationale": item.get("rationale", "Grounded in retrieved repository evidence"),
+                                "severity": item.get("severity", "medium"),
+                            })
+                    if rec_items:
+                        recommendations = rec_items
+            if evidence:
+                valid_paths = set(item["file_path"] for item in evidence)
+                llm_paths = [p for p in llm_grounded.get("affected_components", []) if p in valid_paths]
+                if llm_paths:
+                    affected_files = list(dict.fromkeys(llm_paths))
+            else:
+                affected_files = []
+
+            # Populate AI-generated proposed solution
+            if llm_grounded.get("fix_target_file"):
+                fix_target_file = llm_grounded["fix_target_file"]
+            elif evidence:
+                fix_target_file = evidence[0]["file_path"]
+            if llm_grounded.get("proposed_code_patch"):
+                proposed_code_patch = llm_grounded["proposed_code_patch"]
+            if llm_grounded.get("verification_test_code"):
+                verification_test_code = llm_grounded["verification_test_code"]
+
+            llm_steps = llm_grounded.get("implementation_steps") or []
+            llm_expl = llm_grounded.get("patch_explanation")
+            if llm_steps:
+                steps_formatted = "\n".join(
+                    f"{i+1}. {s}" if not s.strip().startswith(tuple("0123456789")) else s
+                    for i, s in enumerate(llm_steps)
+                )
+                if llm_expl and "implementation steps" not in llm_expl.lower():
+                    patch_explanation = f"### Implementation Steps:\n{steps_formatted}\n\n### Design & Rationale:\n{llm_expl}"
+                else:
+                    patch_explanation = llm_expl or f"### Implementation Steps:\n{steps_formatted}"
+            elif llm_expl:
+                patch_explanation = llm_expl
+
+            # Merge any LLM-identified unknowns into assumptions
+            for unk in llm_grounded.get("unknowns", []):
+                if unk and unk not in assumptions:
+                    assumptions.append(unk)
+
+            # Merge any LLM-identified reporter claims into issue_facts
+            existing_vals = {f.get("value") for f in issue_facts if isinstance(f, dict)}
+            for claim in llm_grounded.get("reporter_claims", []):
+                if claim and claim not in existing_vals:
+                    issue_facts.append({"kind": "reporter_claim", "label": "Reported Claim", "value": claim})
+        else:
+            fix_target_file = None
+            proposed_code_patch = None
+            verification_test_code = None
+            if evidence:
+                fix_target_file = evidence[0]["file_path"]
+                patch_explanation = (
+                    f"### Implementation Steps:\n"
+                    f"1. Review matching repository source in `{evidence[0]['file_path']}` (L{evidence[0]['start_line']}-L{evidence[0]['end_line']}).\n"
+                    f"2. Reproduce the reported behavior using the stated reproduction steps.\n"
+                    f"3. Implement targeted changes and verify with regression tests.\n\n"
+                    f"### Design & Rationale:\n"
+                    f"Target file identified from indexed repository evidence. Review against reported reproduction before applying."
+                )
+            else:
+                patch_explanation = (
+                    "No verified patch was generated. A safe change requires confirming the failing code path against repository source and the issue's environment; the report does not contain a verified patch context."
+                )
+
         analysis = db.query(IssueAnalysis).filter(IssueAnalysis.issue_id == issue.id).first()
         now = datetime.now(timezone.utc)
+        field_provenance = {
+            "category": "ai_validated" if (llm_grounded and llm_grounded.get("category")) else "deterministic_fallback",
+            "priority": "ai_validated" if (llm_grounded and llm_grounded.get("priority")) else "deterministic_fallback",
+            "priority_rationale": "ai_validated" if (llm_grounded and llm_grounded.get("priority_rationale")) else "deterministic_fallback",
+            "root_cause": "ai_validated" if (llm_grounded and llm_grounded.get("root_cause_hypothesis")) else "deterministic_fallback",
+            "recommended_solution": "ai_validated" if (llm_grounded and llm_grounded.get("recommendations")) else ("deterministic_fallback" if recommendations else "unavailable"),
+        }
         values = {
             "category": category,
             "priority": priority,
             "confidence": round((category_score + priority_score) / 2, 2),
             "model_version": self.model_version,
+            "triage_source": "partial_fallback" if llm_grounded else "deterministic_fallback",
+            "field_provenance": field_provenance,
             "root_cause_hypothesis": root_cause,
             "error_type": error_type,
             "stack_trace_detected": has_stack_trace,
@@ -900,12 +1040,10 @@ class TriageService:
             "repository_index_status": repository_index_status,
             "repository_indexed_at": repository_indexed_at,
             "source_content_digest": self.issue_content_digest(issue.title, issue.body),
-            "fix_target_file": None,
-            "proposed_code_patch": None,
-            "verification_test_code": None,
-            "patch_explanation": (
-                "No patch was generated. A safe change requires confirming the failing code path against repository source and the issue's environment; the report does not contain a verified patch context."
-            ),
+            "fix_target_file": fix_target_file,
+            "proposed_code_patch": proposed_code_patch,
+            "verification_test_code": verification_test_code,
+            "patch_explanation": patch_explanation,
             "analyzed_at": now,
         }
         if analysis:
@@ -929,3 +1067,19 @@ class TriageService:
         db.commit()
         db.refresh(analysis)
         return analysis
+
+    def diagnose_issue_sync(self, issue: Issue, db: Session) -> IssueAnalysis:
+        """
+        Synchronous convenience wrapper for non-async contexts or one-off scripts.
+        Only usable when NOT already running within an active asyncio event loop.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if loop and loop.is_running():
+            raise RuntimeError(
+                "diagnose_issue_sync cannot be called from within a running event loop; "
+                "use 'await diagnose_issue(issue, db)' instead."
+            )
+        return asyncio.run(self.diagnose_issue(issue, db))

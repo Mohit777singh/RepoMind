@@ -1,10 +1,12 @@
 from datetime import datetime, timezone
 import pytest
 from sqlalchemy import create_engine, inspect, text
+from app.config import settings
 from app.database import _ensure_issue_analysis_content_digest
 from app.models.code_chunk import CodeChunk
 from app.models.code_index_status import CodeIndexStatus
 from app.models.issue import Issue
+from app.models.issue_analysis import IssueAnalysis
 from app.models.repository import Repository
 from app.services.triage_service import TriageService
 
@@ -84,10 +86,10 @@ How to reproduce:
     comps = service.extract_mentioned_paths(sample)
     assert any("login.py" in c for c in comps)
 
-def test_triage_service_diagnose_flow(db_session, repo_with_bug_issue):
+async def test_triage_service_diagnose_flow(db_session, repo_with_bug_issue):
     _, issue = repo_with_bug_issue
     service = TriageService()
-    analysis = service.diagnose_issue(issue, db_session)
+    analysis = await service.diagnose_issue(issue, db_session)
 
     assert analysis.issue_id == issue.id
     assert analysis.category == "bug"
@@ -106,6 +108,33 @@ def test_triage_service_diagnose_flow(db_session, repo_with_bug_issue):
     # Verify recommendations saved
     assert len(analysis.issue.recommendations) > 0
 
+
+async def test_triage_service_handles_llm_response_without_patch_metadata(db_session, repo_with_bug_issue, monkeypatch):
+    _, issue = repo_with_bug_issue
+    service = TriageService()
+
+    async def fake_rag(*args, **kwargs):
+        return {
+            "category": "bug",
+            "priority": "P1_HIGH",
+            "confidence": 0.93,
+            "root_cause_hypothesis": "The token payload is missing the expected claims.",
+            "priority_rationale": "The issue describes a token refresh crash.",
+            "recommendations": [{"action_title": "Inspect refreshed-token payload validation", "rationale": "Check the payload contract."}],
+        }
+
+    monkeypatch.setattr(settings, "LLM_PRIMARY_PROVIDER", "mock")
+    monkeypatch.setattr(service.rag_service, "diagnose_issue_rag", fake_rag)
+
+    analysis = await service.diagnose_issue(issue, db_session)
+
+    assert analysis.fix_target_file is None
+    assert analysis.proposed_code_patch is None
+    assert analysis.verification_test_code is None
+    assert analysis.patch_explanation is not None
+    assert analysis.priority == "P1_HIGH"
+
+
 def test_diagnose_single_issue_api(client, auth_headers, repo_with_bug_issue):
     _, issue = repo_with_bug_issue
     res = client.post(f"/api/issues/{issue.id}/diagnose", headers=auth_headers)
@@ -115,6 +144,23 @@ def test_diagnose_single_issue_api(client, auth_headers, repo_with_bug_issue):
     assert data["category"] == "bug"
     assert data["stack_trace_detected"] is True
     assert data["proposed_code_patch"] is None
+    assert data["triage_source"] == "ai_langgraph"
+    assert data["model_version"] == "repomind-langgraph-v2.1.2"
+
+
+def test_diagnose_routes_through_langgraph_and_records_provenance(client, auth_headers, repo_with_bug_issue, db_session):
+    _, issue = repo_with_bug_issue
+    res = client.post(f"/api/issues/{issue.id}/diagnose", headers=auth_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["triage_source"] == "ai_langgraph"
+    assert data["model_version"] == "repomind-langgraph-v2.1.2"
+
+    # Also verify persisted model in DB
+    analysis = db_session.query(IssueAnalysis).filter(IssueAnalysis.issue_id == issue.id).first()
+    assert analysis is not None
+    assert analysis.triage_source == "ai_langgraph"
+    assert analysis.model_version == "repomind-langgraph-v2.1.2"
 
 
 def test_analysis_refreshes_when_repository_index_finishes(client, auth_headers, db_session, repo_with_bug_issue):
@@ -157,9 +203,9 @@ def _track_diagnoses(monkeypatch):
     calls = []
     original = TriageService.diagnose_issue
 
-    def tracked(self, issue, db):
+    async def tracked(self, issue, db):
         calls.append(issue.id)
-        return original(self, issue, db)
+        return await original(self, issue, db)
 
     monkeypatch.setattr(TriageService, "diagnose_issue", tracked)
     return calls
@@ -277,7 +323,7 @@ def test_get_issue_analysis_api(client, auth_headers, repo_with_bug_issue):
     assert data["proposed_code_patch"] is None
 
 
-def test_import_attribute_issue_is_specific_without_claiming_stack_or_priority(db_session, test_user):
+async def test_import_attribute_issue_is_specific_without_claiming_stack_or_priority(db_session, test_user):
     repo = Repository(
         user_id=test_user.id,
         github_repo_id=3939,
@@ -315,7 +361,7 @@ The issue text mentions src/main.py, but that does not prove it is an affected f
     )
     db_session.add(issue)
     db_session.commit()
-    analysis = TriageService().diagnose_issue(issue, db_session)
+    analysis = await TriageService().diagnose_issue(issue, db_session)
 
     assert analysis.category == "bug"
     assert analysis.stack_trace_detected is False
@@ -328,7 +374,7 @@ The issue text mentions src/main.py, but that does not prove it is an affected f
     assert any("not run" in item for item in analysis.assumptions)
 
 
-def test_affected_file_requires_matching_indexed_repository_evidence(db_session, test_user):
+async def test_affected_file_requires_matching_indexed_repository_evidence(db_session, test_user):
     repo = Repository(
         user_id=test_user.id,
         github_repo_id=43940,
@@ -353,6 +399,8 @@ def test_affected_file_requires_matching_indexed_repository_evidence(db_session,
     )
     db_session.add(issue)
     db_session.flush()
+    chunk_content = "from aiohttp import SocketTimeoutError\nexcept ImportError:\n    SocketTimeoutError = TimeoutError"
+    chunk_emb = TriageService().rag_service.embedding_service.local_provider.embed_text(chunk_content)
     db_session.add(CodeChunk(
         repository_id=repo.id,
         file_path="src/adapter.py",
@@ -360,11 +408,12 @@ def test_affected_file_requires_matching_indexed_repository_evidence(db_session,
         start_line=10,
         end_line=12,
         chunk_hash="e" * 64,
-        content="from aiohttp import SocketTimeoutError\nexcept ImportError:\n    SocketTimeoutError = TimeoutError",
+        content=chunk_content,
+        embedding=chunk_emb,
     ))
     db_session.commit()
 
-    analysis = TriageService().diagnose_issue(issue, db_session)
+    analysis = await TriageService().diagnose_issue(issue, db_session)
 
     assert analysis.affected_components == ["src/adapter.py"]
     assert analysis.repository_evidence[0]["file_path"] == "src/adapter.py"
@@ -386,7 +435,7 @@ def test_category_labels_use_exact_names_not_substrings():
     assert service.classify_category("Issue", "", [{"name": "type: bug"}], False)[0] == "unknown"
 
 
-def test_fastapi_16451_documentation_report_extracts_context_without_inventing_repro(db_session, test_user):
+async def test_fastapi_16451_documentation_report_extracts_context_without_inventing_repro(db_session, test_user):
     repo = Repository(
         user_id=test_user.id,
         github_repo_id=16451,
@@ -429,7 +478,7 @@ I haven't looked at why no explicit flush is needed. I only verified the setup a
     db_session.add(issue)
     db_session.commit()
 
-    analysis = TriageService().diagnose_issue(issue, db_session)
+    analysis = await TriageService().diagnose_issue(issue, db_session)
 
     assert analysis.category == "documentation"
     assert analysis.priority == "P3_LOW"

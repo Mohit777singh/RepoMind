@@ -1,5 +1,5 @@
 """
-RepoMind - Evaluation 1 End-to-End Workflow Verification Script
+RepoMind - End-to-End Workflow Verification Script
 Validates the complete workflow:
 1. Database connectivity & tables
 2. User registration & JWT authentication
@@ -21,7 +21,7 @@ from app.main import app
 
 def run_verification():
     print("=" * 65)
-    print("  RepoMind - Evaluation 1 Complete Workflow Verification")
+    print("  RepoMind - Complete Workflow Verification")
     print("=" * 65)
 
     client = TestClient(app)
@@ -133,7 +133,7 @@ def run_verification():
             print(f"  [OK] Single issue #{first_issue['issue_number']} details retrieved: '{first_issue['title'][:40]}...'")
 
     print("\n" + "=" * 65)
-    print("  [SUCCESS] ALL EVALUATION 1 WORKFLOW VERIFICATIONS PASSED!")
+    print("  [SUCCESS] ALL WORKFLOW VERIFICATIONS PASSED!")
     print("=" * 65 + "\n")
 
 if __name__ == "__main__":

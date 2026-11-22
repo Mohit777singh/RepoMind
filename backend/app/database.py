@@ -34,6 +34,138 @@ def _ensure_issue_analysis_content_digest(conn) -> None:
         conn.execute(text(
             "ALTER TABLE issue_analyses ADD COLUMN source_content_digest VARCHAR(64)"
         ))
+    if "triage_source" not in columns:
+        conn.execute(text(
+            "ALTER TABLE issue_analyses ADD COLUMN triage_source VARCHAR(50) DEFAULT 'ai_langgraph'"
+        ))
+    if "field_provenance" not in columns:
+        json_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
+        conn.execute(text(
+            f"ALTER TABLE issue_analyses ADD COLUMN field_provenance {json_type}"
+        ))
+
+def _ensure_code_chunk_rag_columns(conn) -> None:
+    """Add nullable RAG metadata columns to existing code_chunks table once."""
+    inspector = inspect(conn)
+    if "code_chunks" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("code_chunks")}
+    if "source_type" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN source_type VARCHAR(50) DEFAULT 'code'"
+        ))
+    if "document_id" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN document_id VARCHAR(100)"
+        ))
+    if "source_url" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN source_url VARCHAR(500)"
+        ))
+    if "chunk_metadata" not in columns:
+        json_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
+        conn.execute(text(
+            f"ALTER TABLE code_chunks ADD COLUMN chunk_metadata {json_type}"
+        ))
+
+def _ensure_code_chunk_embedding_columns(conn) -> None:
+    """Add nullable incremental indexing and embedding metadata columns to code_chunks once."""
+    inspector = inspect(conn)
+    if "code_chunks" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("code_chunks")}
+    if "file_hash" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN file_hash VARCHAR(64)"
+        ))
+        try:
+            conn.execute(text("CREATE INDEX ix_code_chunks_file_hash ON code_chunks (file_hash)"))
+        except Exception:
+            pass
+    if "embedding_provider" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN embedding_provider VARCHAR(50) DEFAULT 'local'"
+        ))
+    if "embedding_model" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN embedding_model VARCHAR(100)"
+        ))
+    if "embedding_dim" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN embedding_dim INTEGER DEFAULT 128"
+        ))
+    if "embedding_version" not in columns:
+        conn.execute(text(
+            "ALTER TABLE code_chunks ADD COLUMN embedding_version VARCHAR(30) DEFAULT '1.0'"
+        ))
+
+
+def _ensure_conversation_tables(conn) -> None:
+    """Ensures conversation and message tables and indexes exist idempotently."""
+    inspector = inspect(conn)
+    tables = inspector.get_table_names()
+    json_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
+    timestamp_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
+
+    if "conversations" not in tables:
+        if engine.dialect.name == "sqlite":
+            conn.execute(text("""
+                CREATE TABLE conversations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    repository_id INTEGER REFERENCES repositories(id) ON DELETE CASCADE,
+                    title VARCHAR(255) NOT NULL DEFAULT 'New Conversation',
+                    created_at TIMESTAMP NOT NULL,
+                    updated_at TIMESTAMP NOT NULL
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_id ON conversations (id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_user_id ON conversations (user_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_repository_id ON conversations (repository_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_updated_at ON conversations (updated_at)"))
+        else:
+            conn.execute(text(f"""
+                CREATE TABLE IF NOT EXISTS conversations (
+                    id SERIAL PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    repository_id INTEGER REFERENCES repositories(id) ON DELETE CASCADE,
+                    title VARCHAR(255) NOT NULL DEFAULT 'New Conversation',
+                    created_at {timestamp_type} NOT NULL,
+                    updated_at {timestamp_type} NOT NULL
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_user_id ON conversations (user_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_repository_id ON conversations (repository_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_updated_at ON conversations (updated_at)"))
+
+    if "chat_messages" not in tables:
+        if engine.dialect.name == "sqlite":
+            conn.execute(text(f"""
+                CREATE TABLE chat_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                    role VARCHAR(20) NOT NULL,
+                    content TEXT NOT NULL,
+                    message_metadata {json_type},
+                    created_at TIMESTAMP NOT NULL
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_chat_messages_id ON chat_messages (id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_chat_messages_conversation_id ON chat_messages (conversation_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_chat_messages_created_at ON chat_messages (created_at)"))
+        else:
+            conn.execute(text(f"""
+                CREATE TABLE IF NOT EXISTS chat_messages (
+                    id SERIAL PRIMARY KEY,
+                    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                    role VARCHAR(20) NOT NULL,
+                    content TEXT NOT NULL,
+                    message_metadata {json_type},
+                    created_at {timestamp_type} NOT NULL
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_chat_messages_conversation_id ON chat_messages (conversation_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_chat_messages_created_at ON chat_messages (created_at)"))
 
 
 def migrate_user_ownership() -> None:
@@ -88,6 +220,7 @@ def migrate_user_ownership() -> None:
                     conn.execute(text(
                         f'CREATE INDEX "{index_name}" ON repositories ("{column}")'
                     ))
+
         if "issue_analyses" in inspector.get_table_names():
             analysis_columns = {
                 column["name"] for column in inspector.get_columns("issue_analyses")
@@ -112,6 +245,126 @@ def migrate_user_ownership() -> None:
                     f"ALTER TABLE issue_analyses ADD COLUMN repository_indexed_at {timestamp_type}"
                 ))
             _ensure_issue_analysis_content_digest(conn)
+
+        _ensure_code_chunk_rag_columns(conn)
+        _ensure_code_chunk_embedding_columns(conn)
+        _ensure_conversation_tables(conn)
+
+
+def init_fts_index(target=None, rebuild: bool = True) -> bool:
+    """
+    Initializes SQLite FTS5 external content virtual table `code_chunks_fts`
+    and synchronization triggers for code_chunks.
+    Safe and idempotent.
+    If the target database dialect is not SQLite, returns False without making changes.
+    """
+    if target is None:
+        target = engine
+
+    # Resolve dialect
+    bind = target
+    if hasattr(target, "bind") and target.bind is not None:
+        bind = target.bind
+    elif hasattr(target, "get_bind"):
+        bind = target.get_bind()
+    elif hasattr(target, "engine"):
+        bind = target.engine
+
+    dialect_name = getattr(bind, "dialect", None)
+    dialect_name = getattr(dialect_name, "name", "")
+    if dialect_name != "sqlite":
+        return False
+
+    def _execute_ddl(connection):
+        connection.execute(text("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS code_chunks_fts USING fts5(
+                file_path,
+                content,
+                content='code_chunks',
+                content_rowid='id',
+                tokenize='unicode61'
+            )
+        """))
+        connection.execute(text("""
+            CREATE TRIGGER IF NOT EXISTS code_chunks_fts_ai AFTER INSERT ON code_chunks BEGIN
+              INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
+            END;
+        """))
+        connection.execute(text("""
+            CREATE TRIGGER IF NOT EXISTS code_chunks_fts_ad AFTER DELETE ON code_chunks BEGIN
+              INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
+            END;
+        """))
+        connection.execute(text("""
+            CREATE TRIGGER IF NOT EXISTS code_chunks_fts_au AFTER UPDATE ON code_chunks BEGIN
+              INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
+              INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
+            END;
+        """))
+        if rebuild:
+            connection.execute(text("INSERT INTO code_chunks_fts(code_chunks_fts) VALUES('rebuild')"))
+
+    if hasattr(target, "execute") and (hasattr(target, "commit") or hasattr(target, "rollback")):
+        _execute_ddl(target)
+        if hasattr(target, "commit"):
+            try:
+                target.commit()
+            except Exception:
+                pass
+    else:
+        with bind.begin() as conn:
+            _execute_ddl(conn)
+    return True
+
+
+def drop_fts_index(target=None) -> bool:
+    """Drops the SQLite FTS5 table and triggers if present."""
+    if target is None:
+        target = engine
+
+    bind = target
+    if hasattr(target, "bind") and target.bind is not None:
+        bind = target.bind
+    elif hasattr(target, "get_bind"):
+        bind = target.get_bind()
+    elif hasattr(target, "engine"):
+        bind = target.engine
+
+    dialect_name = getattr(bind, "dialect", None)
+    dialect_name = getattr(dialect_name, "name", "")
+    if dialect_name != "sqlite":
+        return False
+
+    def _execute_drop(connection):
+        connection.execute(text("DROP TRIGGER IF EXISTS code_chunks_fts_ai"))
+        connection.execute(text("DROP TRIGGER IF EXISTS code_chunks_fts_ad"))
+        connection.execute(text("DROP TRIGGER IF EXISTS code_chunks_fts_au"))
+        connection.execute(text("DROP TABLE IF EXISTS code_chunks_fts"))
+
+    if hasattr(target, "execute") and (hasattr(target, "commit") or hasattr(target, "rollback")):
+        _execute_drop(target)
+        if hasattr(target, "commit"):
+            try:
+                target.commit()
+            except Exception:
+                pass
+    else:
+        with bind.begin() as conn:
+            _execute_drop(conn)
+    return True
+
+
+def _ensure_code_chunks_fts(conn, rebuild: bool = False) -> None:
+    """Creates the SQLite FTS5 table and triggers if not already present."""
+    if conn.dialect.name != "sqlite":
+        return
+    inspector = inspect(conn)
+    if "code_chunks" not in inspector.get_table_names():
+        return
+    if "code_chunks_fts" not in inspector.get_table_names():
+        init_fts_index(conn, rebuild=rebuild)
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:

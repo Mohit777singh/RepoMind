@@ -1,0 +1,825 @@
+import asyncio
+from datetime import datetime, timezone
+import hashlib
+import json
+import logging
+import re
+from typing import Any
+from sqlalchemy import case, column, func, literal_column, or_, table, text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models.code_chunk import CodeChunk
+from app.models.issue import Issue
+from app.models.pull_request import PullRequest
+from app.models.repository import Repository
+from app.services.code_chunker import CodeChunker, DocumentChunkResult
+from app.services.embedding_service import CONCEPT_MAP, EmbeddingService, split_code_identifiers
+from app.services.llm_service import LLMResponse, LLMService, LLMServiceError
+
+logger = logging.getLogger(__name__)
+
+
+def deduplicate_evidence_chunks(chunks: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """
+    Conservative, source-aware deduplication for retrieved code chunks.
+    Preserves distinct functions, nested methods, parent class context, and complementary evidence.
+    Suppresses exact source range duplicates and exact content duplicates
+    within the same repository and file.
+    """
+    deduped: list[dict[str, Any]] = []
+    seen_spans: set[tuple[Any, str, int, int]] = set()
+    seen_content_hashes: set[tuple[Any, str, str]] = set()
+
+    for item in chunks:
+        repo_id = item.get("repository_id")
+        file_path = item.get("file_path", "")
+        start_line = item.get("start_line", 0)
+        end_line = item.get("end_line", 0)
+        content = item.get("content", "")
+
+        # 1. Exact source span in the same file & repository
+        span_key = (repo_id, file_path, start_line, end_line)
+        if span_key in seen_spans:
+            continue
+
+        # 2. Exact content duplicate in the same file & repository
+        content_hash = hashlib.sha256(content.strip().encode("utf-8")).hexdigest()
+        content_key = (repo_id, file_path, content_hash)
+        if content_key in seen_content_hashes:
+            continue
+
+        seen_spans.add(span_key)
+        seen_content_hashes.add(content_key)
+        deduped.append(item)
+        if len(deduped) >= limit:
+            break
+
+    return deduped
+
+
+FTS5_RESERVED_OPERATORS = {"AND", "OR", "NOT", "NEAR"}
+
+
+def sanitize_fts5_term(term: str) -> str:
+    """
+    Strips FTS5 special query characters (*, ^, :, ", NEAR, NOT, AND, OR)
+    and non-alphanumeric punctuation to prevent FTS5 syntax errors.
+    """
+    if not term:
+        return ""
+    upper_term = term.strip().upper()
+    if upper_term in FTS5_RESERVED_OPERATORS:
+        return ""
+    cleaned = re.sub(r"[^\w]", "", term).strip()
+    return cleaned
+
+
+def build_fts5_match_query(query: str) -> tuple[str, list[str]]:
+    """
+    Constructs a safe, syntax-error-free FTS5 MATCH expression combining
+    query terms and identifier expansion tokens with OR disjunction.
+    Tokens are double-quoted to guarantee protection against FTS5 operator collisions.
+    """
+    terms = extract_query_terms(query)
+    expanded = split_code_identifiers(query)
+    expansion_terms = [
+        t.lower() for t in expanded
+        if not t.startswith("__") and len(t) >= 2
+    ]
+    all_tokens: list[str] = []
+    seen: set[str] = set()
+    for t in (terms + expansion_terms):
+        clean = sanitize_fts5_term(t)
+        if clean and len(clean) >= 2 and clean not in seen:
+            seen.add(clean)
+            all_tokens.append(clean)
+    if not all_tokens:
+        return "", []
+    quoted_tokens = [f'"{tok}"' for tok in all_tokens[:24]]
+    return " OR ".join(quoted_tokens), all_tokens
+
+
+def is_fts5_available(db: Any, table_name: str = "code_chunks_fts") -> bool:
+    """
+    Checks if SQLite FTS5 is available and the virtual table exists in the current session.
+    Returns False immediately if db is None or dialect is not SQLite.
+    """
+    if db is None:
+        return False
+    bind = getattr(db, "bind", None)
+    if bind is None:
+        getter = getattr(db, "get_bind", None)
+        if callable(getter):
+            try:
+                bind = getter()
+            except Exception:
+                bind = None
+    if bind is None:
+        return False
+    dialect_name = getattr(bind, "dialect", None)
+    dialect_name = getattr(dialect_name, "name", "")
+    if dialect_name != "sqlite":
+        return False
+    try:
+        res = db.execute(
+            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:table_name"),
+            {"table_name": table_name},
+        ).scalar()
+        return bool(res)
+    except Exception as e:
+        logger.debug(f"FTS5 availability check returned exception: {e}")
+        return False
+
+
+def extract_query_terms(query: str) -> list[str]:
+    """Extracts significant tokens, identifiers, and concepts for database candidate filtering."""
+    clean = re.sub(r"[^\w\s\.-]", " ", query.lower())
+    raw_terms = [t.strip() for t in clean.split() if len(t.strip()) >= 3]
+    terms: set[str] = set()
+    stop_words = {"the", "and", "for", "with", "this", "that", "from", "how", "what", "where", "why", "when", "does"}
+    for t in raw_terms:
+        if t in stop_words:
+            continue
+        terms.add(t)
+        if t in CONCEPT_MAP:
+            terms.add(CONCEPT_MAP[t])
+    return sorted(terms)[:12]
+
+
+def fetch_candidate_chunks(
+    chunk_query,
+    query: str,
+    max_candidates: int = 300,
+    fts_table_name: str = "code_chunks_fts",
+) -> list[Any]:
+    """
+    Selects candidate chunks across the eligible repository using SQLite FTS5 when available,
+    with automatic fallback to SQL LIKE relevance scoring and stratified sampling.
+    Preserves existing candidate ordering contracts and hybrid scoring compatibility.
+    """
+    clean_q = query.strip()
+    if not clean_q:
+        return []
+
+    db = getattr(chunk_query, "session", None)
+    candidates: list[Any] = []
+    seen_ids: set[int] = set()
+    retrieval_path = "none"
+
+    # 1. SQLite FTS5 candidate selection (fast path)
+    if db is not None and is_fts5_available(db, table_name=fts_table_name):
+        match_expr, tokens = build_fts5_match_query(clean_q)
+        if match_expr:
+            try:
+                fts_table = table(
+                    fts_table_name,
+                    column("rowid"),
+                    column("file_path"),
+                    column("content"),
+                )
+                fts_subq = (
+                    db.query(
+                        fts_table.c.rowid.label("fts_id"),
+                        func.bm25(literal_column(fts_table_name)).label("rank"),
+                    )
+                    .select_from(fts_table)
+                    .filter(literal_column(fts_table_name).op("MATCH")(match_expr))
+                    .subquery()
+                )
+                fts_matches = (
+                    chunk_query.join(fts_subq, CodeChunk.id == fts_subq.c.fts_id)
+                    .order_by(fts_subq.c.rank.asc(), CodeChunk.id.asc())
+                    .limit(max_candidates)
+                    .all()
+                )
+                for cand in fts_matches:
+                    chunk = cand[0] if hasattr(cand, "__getitem__") else cand
+                    chunk_id = getattr(chunk, "id", None)
+                    if chunk_id is not None and chunk_id not in seen_ids:
+                        candidates.append(cand)
+                        seen_ids.add(chunk_id)
+                retrieval_path = "fts5"
+            except Exception as e:
+                logger.warning(
+                    f"FTS5 candidate retrieval failed ({e.__class__.__name__}), falling back to LIKE scan."
+                )
+                retrieval_path = "fts5_error"
+
+    # 2. Fallback to SQL LIKE retrieval if FTS was unavailable, failed, or produced < 10 candidates
+    if len(candidates) < 10:
+        base_terms = extract_query_terms(clean_q)
+        expanded = split_code_identifiers(clean_q)
+        expansion_terms = [
+            t.lower() for t in expanded
+            if not t.startswith("__") and len(t) >= 2
+        ]
+        seen_terms: set[str] = set()
+        like_terms: list[str] = []
+        for t in (base_terms + expansion_terms):
+            clean = re.sub(r"[^\w]", "", t).strip().lower()
+            if clean and len(clean) >= 2 and clean not in seen_terms:
+                seen_terms.add(clean)
+                like_terms.append(clean)
+
+        if not like_terms:
+            words = re.findall(r"\w+", clean_q.lower())
+            like_terms = [w for w in words if len(w) >= 2]
+
+        like_terms = like_terms[:16]
+
+        if like_terms:
+            conditions = []
+            score_parts = []
+            for term in like_terms:
+                conditions.append(CodeChunk.file_path.ilike(f"%{term}%"))
+                conditions.append(CodeChunk.content.ilike(f"%{term}%"))
+                score_parts.append(
+                    case((CodeChunk.file_path.ilike(f"%{term}%"), 3), else_=0)
+                    + case((CodeChunk.content.ilike(f"%{term}%"), 1), else_=0)
+                )
+
+            score_expr = sum(score_parts) if score_parts else CodeChunk.id
+
+            try:
+                term_matches = (
+                    chunk_query.filter(or_(*conditions))
+                    .order_by(score_expr.desc(), CodeChunk.id.asc())
+                    .limit(max_candidates)
+                    .all()
+                )
+                for cand in term_matches:
+                    chunk = cand[0] if hasattr(cand, "__getitem__") else cand
+                    chunk_id = getattr(chunk, "id", None)
+                    if chunk_id is not None and chunk_id not in seen_ids:
+                        candidates.append(cand)
+                        seen_ids.add(chunk_id)
+                        if len(candidates) >= max_candidates:
+                            break
+                if retrieval_path == "fts5":
+                    retrieval_path = "fts5_with_like_fallback"
+                elif retrieval_path == "fts5_error":
+                    retrieval_path = "like_fallback_on_error"
+                else:
+                    retrieval_path = "like"
+            except Exception as e:
+                logger.warning(f"LIKE candidate retrieval failed ({e.__class__.__name__}).")
+
+    # 3. Stratified sampling if candidates are few (< min(100, max_candidates))
+    if len(candidates) < min(100, max_candidates):
+        remaining = max_candidates - len(candidates)
+        try:
+            id_rows = chunk_query.with_entities(CodeChunk.id).order_by(CodeChunk.id.asc()).all()
+            all_eligible_ids = [r[0] if hasattr(r, "__getitem__") else r for r in id_rows]
+        except Exception:
+            supplementary = chunk_query.order_by(CodeChunk.id.asc()).limit(max_candidates).all()
+            all_eligible_ids = [
+                getattr(r[0] if hasattr(r, "__getitem__") else r, "id", None)
+                for r in supplementary
+            ]
+            all_eligible_ids = [cid for cid in all_eligible_ids if cid is not None]
+
+        unseen_ids = [cid for cid in all_eligible_ids if cid not in seen_ids]
+
+        if unseen_ids:
+            if len(unseen_ids) <= remaining:
+                sample_ids = unseen_ids
+            else:
+                step = len(unseen_ids) / remaining
+                sample_ids = [unseen_ids[int(i * step)] for i in range(remaining)]
+
+            try:
+                supplementary = (
+                    chunk_query.filter(CodeChunk.id.in_(sample_ids))
+                    .order_by(CodeChunk.id.asc())
+                    .all()
+                )
+                for cand in supplementary:
+                    chunk = cand[0] if hasattr(cand, "__getitem__") else cand
+                    chunk_id = getattr(chunk, "id", None)
+                    if chunk_id is not None and chunk_id not in seen_ids:
+                        candidates.append(cand)
+                        seen_ids.add(chunk_id)
+            except Exception as e:
+                logger.warning(f"Stratified candidate sampling failed ({e.__class__.__name__}).")
+
+    logger.debug(
+        f"fetch_candidate_chunks: path={retrieval_path}, total_candidates={len(candidates)}"
+    )
+    return candidates
+
+
+class RAGService:
+    def __init__(
+        self,
+        embedding_service: EmbeddingService | None = None,
+        llm_service: LLMService | None = None,
+        chunker: CodeChunker | None = None,
+    ):
+        self.embedding_service = embedding_service or EmbeddingService()
+        self.llm_service = llm_service or LLMService()
+        self.chunker = chunker or CodeChunker(
+            chunk_size=settings.CHUNK_SIZE,
+            chunk_overlap=settings.CHUNK_OVERLAP,
+        )
+
+    async def index_document(
+        self,
+        db: Session,
+        repository_id: int,
+        document_id: str,
+        content: str,
+        source_type: str = "documentation",
+        source_url: str | None = None,
+        file_path: str | None = None,
+        language: str | None = None,
+        extra_metadata: dict[str, Any] | None = None,
+        repo_name: str | None = None,
+        commit: bool = True,
+        existing_chunks_map: dict[str, list[CodeChunk]] | None = None,
+    ) -> int:
+        """
+        Splits and persists an individual document into the vector store.
+        Skips re-embedding if chunks already exist with the same content hash.
+        Removes stale chunks for this document.
+        """
+        if not content or not content.strip():
+            return 0
+
+        if repo_name is None:
+            repo = db.query(Repository).filter(Repository.id == repository_id).first()
+            repo_name = repo.full_name if repo else None
+
+        chunks = self.chunker.chunk_document(
+            document_id=str(document_id),
+            content=content,
+            source_type=source_type,
+            source_url=source_url,
+            repository_id=repository_id,
+            repository_name=repo_name,
+            file_path=file_path,
+            language=language,
+            extra_metadata=extra_metadata,
+        )
+        if not chunks:
+            return 0
+
+        # Check existing chunks for this document
+        if existing_chunks_map is not None:
+            existing = existing_chunks_map.get(str(document_id), [])
+        else:
+            existing = (
+                db.query(CodeChunk)
+                .filter(
+                    CodeChunk.repository_id == repository_id,
+                    CodeChunk.document_id == str(document_id),
+                    CodeChunk.source_type == source_type,
+                )
+                .all()
+            )
+        existing_hashes = {c.chunk_hash: c for c in existing}
+        new_hashes = {c.chunk_hash for c in chunks}
+
+        # Remove stale chunks that no longer exist in new content
+        for h, old_chunk in existing_hashes.items():
+            if h not in new_hashes:
+                db.delete(old_chunk)
+
+        indexed_count = 0
+        for chunk in chunks:
+            if chunk.chunk_hash in existing_hashes:
+                # Unchanged chunk: keep existing embedding without recomputing
+                indexed_count += 1
+                continue
+
+            # Compute embedding for new chunk
+            emb = await self.embedding_service.get_embedding(chunk.content)
+
+            new_record = CodeChunk(
+                repository_id=repository_id,
+                file_path=chunk.file_path,
+                language=chunk.language,
+                start_line=chunk.start_line,
+                end_line=chunk.end_line,
+                chunk_hash=chunk.chunk_hash,
+                content=chunk.content,
+                embedding=emb,
+                source_type=source_type,
+                document_id=chunk.document_id,
+                source_url=chunk.source_url,
+                chunk_metadata=chunk.metadata,
+                indexed_at=datetime.now(timezone.utc),
+            )
+            db.add(new_record)
+            indexed_count += 1
+
+        if commit:
+            db.commit()
+        else:
+            db.flush()
+        return indexed_count
+
+    async def index_repository_issues_and_prs(
+        self,
+        db: Session,
+        repository: Repository,
+    ) -> int:
+        """Indexes all ingested issues and PRs for a repository into the vector store efficiently."""
+        total_chunks = 0
+        repo_name = repository.full_name
+
+        # Pre-fetch existing chunks for repository into memory to avoid per-document SQL lookups
+        existing_chunks = (
+            db.query(CodeChunk)
+            .filter(
+                CodeChunk.repository_id == repository.id,
+                CodeChunk.source_type.in_(["issue", "pull_request"]),
+            )
+            .all()
+        )
+        existing_map: dict[str, list[CodeChunk]] = {}
+        for c in existing_chunks:
+            existing_map.setdefault(c.document_id, []).append(c)
+
+        issues = db.query(Issue).filter(Issue.repository_id == repository.id).all()
+        prs = db.query(PullRequest).filter(PullRequest.repository_id == repository.id).all()
+        all_docs = []
+
+        for issue in issues:
+            body = issue.body or ""
+            labels_str = ", ".join(lbl.get("name", "") if isinstance(lbl, dict) else str(lbl) for lbl in (issue.labels or []))
+            doc_content = f"Issue #{issue.issue_number}: {issue.title}\nState: {issue.state}\nLabels: {labels_str}\nAuthor: {issue.author or 'unknown'}\n\n{body}"
+            all_docs.append((
+                f"issue_{issue.issue_number}",
+                doc_content,
+                "issue",
+                issue.html_url,
+                f"issues/{issue.issue_number}.md",
+                "markdown",
+                {
+                    "issue_id": issue.id,
+                    "issue_number": issue.issue_number,
+                    "title": issue.title,
+                    "author": issue.author,
+                    "state": issue.state,
+                },
+            ))
+
+        for pr in prs:
+            body = pr.body or ""
+            doc_content = f"Pull Request #{pr.pr_number}: {pr.title}\nState: {pr.state}\nAuthor: {pr.author or 'unknown'}\n\n{body}"
+            all_docs.append((
+                f"pr_{pr.pr_number}",
+                doc_content,
+                "pull_request",
+                pr.html_url,
+                f"pull_requests/{pr.pr_number}.md",
+                "markdown",
+                {
+                    "pr_id": pr.id,
+                    "pr_number": pr.pr_number,
+                    "title": pr.title,
+                    "state": pr.state,
+                },
+            ))
+
+        for idx, (doc_id, content, src_type, src_url, f_path, lang, extra) in enumerate(all_docs, 1):
+            count = await self.index_document(
+                db=db,
+                repository_id=repository.id,
+                document_id=doc_id,
+                content=content,
+                source_type=src_type,
+                source_url=src_url,
+                file_path=f_path,
+                language=lang,
+                extra_metadata=extra,
+                repo_name=repo_name,
+                commit=False,
+                existing_chunks_map=existing_map,
+            )
+            total_chunks += count
+            if idx % 50 == 0:
+                db.commit()
+
+        db.commit()
+        return total_chunks
+
+    async def retrieve_evidence(
+        self,
+        db: Session,
+        query: str,
+        repository_id: int | None = None,
+        user_id: int | None = None,
+        top_k: int | None = None,
+        threshold: float | None = None,
+        source_types: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Retrieves top relevant chunks from persistent vector store with authorization filtering.
+        """
+        clean_q = query.strip()
+        if not clean_q:
+            return []
+
+        limit = top_k or settings.RAG_TOP_K
+        min_sim = threshold if threshold is not None else settings.RAG_SIMILARITY_THRESHOLD
+
+        # 1. Compute query embedding
+        query_emb = await self.embedding_service.get_embedding(clean_q)
+
+        # 2. Query vector store with repository and user scoping
+        chunk_query = db.query(CodeChunk, Repository.full_name).join(
+            Repository, CodeChunk.repository_id == Repository.id
+        )
+        if user_id is not None:
+            chunk_query = chunk_query.filter(Repository.user_id == user_id)
+        if repository_id is not None:
+            chunk_query = chunk_query.filter(CodeChunk.repository_id == repository_id)
+        if source_types:
+            chunk_query = chunk_query.filter(CodeChunk.source_type.in_(source_types))
+
+        # Intelligent candidate pre-filtering across the entire repository
+        candidates = fetch_candidate_chunks(chunk_query, clean_q, max_candidates=300)
+        if not candidates:
+            return []
+
+        scored_results: list[dict[str, Any]] = []
+        for chunk, repo_name in candidates:
+            score = self.embedding_service.hybrid_relevance_score(
+                query=clean_q,
+                query_embedding=query_emb,
+                content=chunk.content,
+                content_embedding=chunk.embedding,
+                file_path=chunk.file_path,
+            )
+            if score >= min_sim:
+                scored_results.append({
+                    "id": chunk.id,
+                    "repository_id": chunk.repository_id,
+                    "repository_name": repo_name,
+                    "file_path": chunk.file_path,
+                    "source_type": chunk.source_type or "code",
+                    "document_id": chunk.document_id,
+                    "source_url": chunk.source_url,
+                    "language": chunk.language or "text",
+                    "start_line": chunk.start_line,
+                    "end_line": chunk.end_line,
+                    "content": chunk.content,
+                    "relevance_score": score,
+                    "metadata": chunk.chunk_metadata or {},
+                })
+
+        scored_results.sort(key=lambda x: x["relevance_score"], reverse=True)
+
+        return deduplicate_evidence_chunks(scored_results, limit)
+
+    async def diagnose_issue_rag(
+        self,
+        db: Session,
+        issue: Issue,
+        signals: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Executes an end-to-end RAG diagnosis for a GitHub issue using retrieved repository evidence
+        and the configured LLM pipeline (Ollama -> Gemini fallback).
+        """
+        issue_text = f"{issue.title}\n\n{issue.body or ''}"
+        labels_list = [
+            lbl.get("name", "") if isinstance(lbl, dict) else str(lbl)
+            for lbl in (issue.labels or [])
+        ]
+
+        # 1. Retrieve evidence chunks across code and documentation for this repo (full text, no 600-char truncation)
+        evidence_chunks = await self.retrieve_evidence(
+            db=db,
+            query=issue_text.strip(),
+            repository_id=issue.repository_id,
+            top_k=settings.RAG_TOP_K,
+        )
+
+        # Format evidence context
+        evidence_blocks = []
+        for i, c in enumerate(evidence_chunks, 1):
+            source_desc = f"{c['file_path']} (L{c['start_line']}-{c['end_line']})"
+            if c.get("source_url"):
+                source_desc += f" <{c['source_url']}>"
+            evidence_blocks.append(f"[{i}] {source_desc}:\n```\n{c['content'][:1200]}\n```")
+
+        context_str = "\n\n".join(evidence_blocks) if evidence_blocks else "No relevant repository source code or documentation evidence found in index."
+
+        prompt = f"""You are RepoMind's AI Triage & Root Cause Intelligence Agent.
+Analyze the following GitHub issue strictly using the provided repository evidence.
+
+## Issue Details:
+- Number: #{issue.issue_number}
+- Title: {issue.title}
+- Labels: {json.dumps(labels_list)}
+- Author: {issue.author or 'Unknown'}
+- Description:
+{issue.body or 'No body provided.'}
+
+## Retrieved Repository Evidence:
+{context_str}
+
+## Strict Instructions:
+1. Base all conclusions strictly on verified evidence. Distinguish verified facts from hypotheses and unverified assumptions.
+2. If evidence is insufficient or missing, state that explicitly. Do NOT invent nonexistent files, lines, or patches.
+3. Classify category into one of: "bug", "feature_request", "improvement", "question", "documentation".
+4. Estimate priority into one of: "P0_CRITICAL", "P1_HIGH", "P2_MEDIUM", "P3_LOW" based on demonstrated impact, severity, urgency, affected users, and supporting evidence. Preserve provisional priority when impact is unknown. Never present heuristic scores as probabilities.
+5. Provide issue-type-aware analysis ("Issue Analysis & Evidence"):
+   - For bugs: explain suspected root causes, failure mechanism, and code path.
+   - For documentation: describe requested clarifications, missing sections, or outdated text.
+   - For feature requests: describe requirements, architectural considerations, and acceptance criteria.
+   - For questions: provide evidence-backed answers grounded in repository source code or docs.
+6. Provide an AI-generated Proposed Solution:
+   - Concrete, step-by-step implementation steps.
+   - Target file(s) to modify (must be from verified repository evidence, or null if context missing).
+   - Suggested code patch (in unified diff format) or documentation change snippet (null if context missing).
+   - Automated verification or regression test code (null if context missing).
+   - Clear explanation of the fix and explicitly identify missing context or unknowns.
+   - Note: RepoMind is read-only and does not automatically modify GitHub issues or repositories.
+7. Separate evidence explicitly into:
+   - reporter_claims: claims asserted by the issue author.
+   - verified_facts: facts corroborated by retrieved repository source chunks with citations.
+   - hypotheses: AI deductions that require verification.
+   - unknowns: missing details, unverified environments, or unindexed files.
+8. Return ONLY a valid JSON object matching this schema:
+{{
+  "category": "bug" | "feature_request" | "improvement" | "question" | "documentation",
+  "priority": "P0_CRITICAL" | "P1_HIGH" | "P2_MEDIUM" | "P3_LOW",
+  "confidence": float (between 0.0 and 1.0),
+  "root_cause_hypothesis": "Type-aware analysis and evidence explanation",
+  "priority_rationale": "Evidence-based reason for priority; state provisional if impact is unknown",
+  "affected_components": ["list of actual file paths from evidence"],
+  "evidence_breakdown": {{
+    "reporter_claims": ["claim 1", "claim 2"],
+    "verified_facts": [{{"fact": "corroborated fact", "citation": "file_path:start-end"}}],
+    "hypotheses": ["hypothesis 1"],
+    "unknowns": ["missing detail 1"]
+  }},
+  "proposed_solution": {{
+    "target_file": "path/to/file.ext or null if insufficient context",
+    "implementation_steps": [
+      "1. ...",
+      "2. ..."
+    ],
+    "proposed_code_patch": "unified diff patch or markdown change or null if insufficient context",
+    "verification_test_code": "regression or validation test snippet or null if insufficient context",
+    "explanation": "Rationale for proposed fix, trade-offs, and missing context warnings"
+  }},
+  "recommendations": [
+    {{
+      "action_type": "investigate" | "verify" | "test" | "fix" | "document",
+      "action_title": "Short title",
+      "rationale": "Why this action is needed based on evidence",
+      "severity": "critical" | "high" | "medium" | "low"
+    }}
+  ]
+}}"""
+
+        system_prompt = (
+            "You are an expert software engineer and automated issue triage agent. "
+            "You produce factual, evidence-grounded JSON analyses. Never hallucinate nonexistent code or files. "
+            "Distinguish reporter claims from repository facts, hypotheses, and unknowns."
+        )
+
+        response = await self.llm_service.generate(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            temperature=0.1,
+        )
+
+        parsed = response.parsed_json or {}
+        proposed = parsed.get("proposed_solution")
+        if not isinstance(proposed, dict):
+            proposed = {}
+        evidence_breakdown = parsed.get("evidence_breakdown")
+        if not isinstance(evidence_breakdown, dict):
+            evidence_breakdown = {}
+
+        # Target file resolution: support target_file and fix_target_file at proposed or top-level
+        target_file = (
+            proposed.get("target_file")
+            or proposed.get("fix_target_file")
+            or parsed.get("target_file")
+            or parsed.get("fix_target_file")
+        )
+        valid_evidence_paths = {c["file_path"] for c in evidence_chunks if c.get("file_path")}
+        if target_file and valid_evidence_paths:
+            matched_path = next(
+                (p for p in valid_evidence_paths if p == target_file or p.endswith(target_file) or target_file.endswith(p)),
+                None
+            )
+            target_file = matched_path
+        elif target_file and not valid_evidence_paths:
+            # If evidence chunks are not yet indexed, allow target_file if mentioned in issue text
+            if target_file not in issue_text:
+                target_file = None
+
+        # Implementation steps resolution
+        raw_steps = proposed.get("implementation_steps") or parsed.get("implementation_steps") or []
+        if isinstance(raw_steps, str):
+            implementation_steps = [s.strip() for s in raw_steps.splitlines() if s.strip()]
+        elif isinstance(raw_steps, list):
+            implementation_steps = [str(s).strip() for s in raw_steps if str(s).strip()]
+        else:
+            implementation_steps = []
+
+        proposed_code_patch = (
+            proposed.get("proposed_code_patch")
+            or proposed.get("code_patch")
+            or proposed.get("patch")
+            or parsed.get("proposed_code_patch")
+            or parsed.get("code_patch")
+            or parsed.get("patch")
+        )
+        verification_test_code = (
+            proposed.get("verification_test_code")
+            or proposed.get("test_code")
+            or proposed.get("test")
+            or parsed.get("verification_test_code")
+            or parsed.get("test_code")
+        )
+        patch_explanation = (
+            proposed.get("explanation")
+            or proposed.get("patch_explanation")
+            or proposed.get("solution_summary")
+            or proposed.get("rationale")
+            or parsed.get("patch_explanation")
+            or parsed.get("explanation")
+            or parsed.get("solution_summary")
+        )
+
+        return {
+            "category": parsed.get("category", "bug"),
+            "priority": parsed.get("priority", "P2_MEDIUM"),
+            "confidence": float(parsed.get("confidence", 0.85)),
+            "root_cause_hypothesis": parsed.get(
+                "root_cause_hypothesis",
+                parsed.get("issue_analysis", f"Analysis grounded in retrieved evidence via {response.provider}/{response.model}.")
+            ),
+            "priority_rationale": parsed.get("priority_rationale", "Estimated based on impact and severity reported in issue."),
+            "affected_components": [p for p in parsed.get("affected_components", []) if p in valid_evidence_paths] or [c["file_path"] for c in evidence_chunks[:4]],
+            "recommendations": parsed.get("recommendations", []),
+            "evidence": evidence_chunks,
+            "provider": response.provider,
+            "model": response.model,
+            "fix_target_file": target_file,
+            "implementation_steps": implementation_steps,
+            "proposed_code_patch": proposed_code_patch,
+            "verification_test_code": verification_test_code,
+            "patch_explanation": patch_explanation,
+            "reporter_claims": evidence_breakdown.get("reporter_claims") or [],
+            "verified_facts": evidence_breakdown.get("verified_facts") or [],
+            "hypotheses": evidence_breakdown.get("hypotheses") or [],
+            "unknowns": evidence_breakdown.get("unknowns") or [],
+        }
+
+    async def compare_duplicates(
+        self,
+        db: Session,
+        issue: Issue,
+        candidate_issues: list[Issue],
+    ) -> list[dict[str, Any]]:
+        """
+        Uses semantic similarity candidates and prompts the LLM to verify whether candidates are genuine duplicates.
+        """
+        if not candidate_issues:
+            return []
+
+        candidates_text = []
+        for cand in candidate_issues:
+            candidates_text.append(
+                f"- Candidate #{cand.issue_number}: \"{cand.title}\"\n  Body: {(cand.body or '')[:300]}"
+            )
+
+        prompt = f"""Compare the following target issue with potential duplicate candidates from the repository.
+
+Target Issue #{issue.issue_number}:
+Title: {issue.title}
+Body: {(issue.body or '')[:600]}
+
+Candidate Issues:
+{chr(10).join(candidates_text)}
+
+Determine which candidates (if any) are genuine duplicate issues versus merely related or distinct.
+Return ONLY a JSON array of objects:
+[
+  {{
+    "candidate_issue_number": int,
+    "is_duplicate": bool,
+    "explanation": "Detailed evidence-based explanation of similarity or difference",
+    "similarity_confidence": float (0.0 to 1.0)
+  }}
+]"""
+
+        try:
+            resp = await self.llm_service.generate(prompt=prompt)
+            parsed = resp.parsed_json or []
+            if isinstance(parsed, list):
+                return parsed
+        except Exception as e:
+            logger.warning(f"Duplicate comparison LLM call failed: {e}")
+
+        return []

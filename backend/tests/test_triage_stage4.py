@@ -84,7 +84,7 @@ def test_isolated_error_or_stack_does_not_raise_priority_without_impact():
     assert service.estimate_priority("bug", "IndexError: empty table", True, True)[0] == "P3_LOW"
 
 
-def test_repository_evidence_never_uses_another_repositories_index(db_session, test_user):
+async def test_repository_evidence_never_uses_another_repositories_index(db_session, test_user):
     repos = []
     for index, name in enumerate(("reported", "unrelated")):
         repo = Repository(
@@ -123,6 +123,6 @@ def test_repository_evidence_never_uses_another_repositories_index(db_session, t
     ))
     db_session.commit()
 
-    analysis = TriageService().diagnose_issue(issue, db_session)
+    analysis = await TriageService().diagnose_issue(issue, db_session)
     assert analysis.repository_evidence == []
     assert analysis.affected_components == []

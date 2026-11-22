@@ -4,6 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.authorization import get_owned_repository
+from app.models.code_chunk import CodeChunk
 from app.models.ingestion_job import IngestionJob
 from app.models.issue import Issue
 from app.models.repository import Repository
@@ -26,21 +27,6 @@ def add_repository(
 ):
     normalized_name = repo_in.repo_url_or_name
 
-    # A repository may be added independently by multiple accounts.
-    existing_repo = (
-        db.query(Repository)
-        .filter(
-            Repository.full_name == normalized_name,
-            Repository.user_id == current_user.id,
-        )
-        .first()
-    )
-    if existing_repo:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Repository '{normalized_name}' has already been added.",
-        )
-
     # Check for already running / pending job
     active_job = (
         db.query(IngestionJob)
@@ -55,6 +41,53 @@ def add_repository(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"An ingestion job is already active for '{normalized_name}'.",
+        )
+
+    # A repository may be added independently by multiple accounts.
+    existing_repo = (
+        db.query(Repository)
+        .filter(
+            Repository.full_name == normalized_name,
+            Repository.user_id == current_user.id,
+        )
+        .first()
+    )
+    if existing_repo:
+        stored_count = db.query(Issue).filter(Issue.repository_id == existing_repo.id).count()
+        last_job = (
+            db.query(IngestionJob)
+            .filter(
+                IngestionJob.repository_name == normalized_name,
+                IngestionJob.user_id == current_user.id,
+            )
+            .order_by(IngestionJob.id.desc())
+            .first()
+        )
+        # If the repository failed during initial sync and has no data, allow re-ingestion
+        if existing_repo.last_synced_at is None and stored_count == 0 and last_job and last_job.status == "failed":
+            job = IngestionJob(
+                repository_id=existing_repo.id,
+                repository_name=normalized_name,
+                user_id=current_user.id,
+                status="pending",
+            )
+            db.add(job)
+            db.commit()
+            db.refresh(job)
+
+            ingestion_service = IngestionService()
+            background_tasks.add_task(ingestion_service.run_ingestion_job, job.id)
+
+            return RepoIngestAccepted(
+                message=f"Ingestion job for '{normalized_name}' created.",
+                job_id=job.id,
+                status="pending",
+                repository_name=normalized_name,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Repository '{normalized_name}' has already been added.",
         )
 
     # Create ingestion job in pending status
@@ -116,6 +149,10 @@ def delete_repository(
         # Retain job history while deleting repository-owned records.
         db.query(IngestionJob).filter(IngestionJob.repository_id == repo.id).update(
             {"repository_id": None},
+            synchronize_session=False,
+        )
+        # Fast bulk deletion of code_chunks to prevent hydrating tens of thousands of objects into Python memory
+        db.query(CodeChunk).filter(CodeChunk.repository_id == repo.id).delete(
             synchronize_session=False,
         )
         db.delete(repo)

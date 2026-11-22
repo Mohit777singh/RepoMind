@@ -1,7 +1,11 @@
 import {
   AIExplanationResponse,
   AuthResponse,
+  ChatMessage,
   CodeIndexStatus,
+  ConversationDetail,
+  ConversationListResponse,
+  ConversationSummary,
   GlobalSearchResponse,
   IngestAcceptedResponse,
   IngestionJob,
@@ -315,3 +319,64 @@ export async function apiIndexRepoCode(
 }
 
 
+
+// Persistent Conversations & Chat History (Phase 2.3B)
+export async function apiCreateConversation(
+  title?: string,
+  repository_id?: number
+): Promise<ConversationDetail> {
+  return request<ConversationDetail>("/conversations", {
+    method: "POST",
+    body: JSON.stringify({
+      title: title || null,
+      repository_id: repository_id || null,
+    }),
+  });
+}
+
+export async function apiListConversations(
+  repository_id?: number,
+  limit: number = 20,
+  offset: number = 0
+): Promise<ConversationListResponse> {
+  const params = new URLSearchParams({
+    limit: limit.toString(),
+    offset: offset.toString(),
+  });
+  if (repository_id) {
+    params.append("repository_id", repository_id.toString());
+  }
+  return request<ConversationListResponse>(`/conversations?${params.toString()}`);
+}
+
+export async function apiGetConversation(conversationId: number): Promise<ConversationDetail> {
+  return request<ConversationDetail>(`/conversations/${conversationId}`);
+}
+
+export async function apiSendMessage(
+  conversationId: number,
+  content: string
+): Promise<ChatMessage> {
+  return request<ChatMessage>(`/conversations/${conversationId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export async function apiRenameConversation(
+  conversationId: number,
+  title: string
+): Promise<ConversationSummary> {
+  return request<ConversationSummary>(`/conversations/${conversationId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
+  });
+}
+
+export async function apiDeleteConversation(
+  conversationId: number
+): Promise<{ success: boolean; id: number }> {
+  return request<{ success: boolean; id: number }>(`/conversations/${conversationId}`, {
+    method: "DELETE",
+  });
+}

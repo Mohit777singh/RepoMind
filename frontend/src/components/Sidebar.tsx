@@ -7,6 +7,7 @@ import {
   GitPullRequest,
   LogIn,
   LogOut,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -17,8 +18,8 @@ interface SidebarProps {
   onToggle: () => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
-  currentView: "repositories" | "issues" | "pulls";
-  onNavigate: (view: "repositories" | "issues" | "pulls") => void;
+  currentView: "repositories" | "issues" | "pulls" | "chat";
+  onNavigate: (view: "repositories" | "issues" | "pulls" | "chat") => void;
   selectedRepo: Repository | null;
   onSelectRepo: (repo: Repository | null) => void;
   repositories: Repository[];
@@ -107,6 +108,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Repositories */}
             <button
+              className={`sidebar-nav-item ${currentView === "chat" ? "active" : ""}`}
+              onClick={() => {
+                onNavigate("chat");
+                onCloseMobile();
+              }}
+              title="AI Chat"
+            >
+              <MessageSquare size={16} style={{ flexShrink: 0 }} />
+              {isOpen && <span className="sidebar-item-label">AI Chat</span>}
+            </button>
+
+            {/* Repositories */}
+            <button
               className={`sidebar-nav-item ${
                 currentView === "repositories" && !selectedRepo ? "active" : ""
               }`}
@@ -129,7 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Issues & Triage */}
             <button
               className={`sidebar-nav-item ${
-                currentView === "issues" || (selectedRepo && currentView !== "pulls") ? "active" : ""
+                currentView === "issues" || (selectedRepo && currentView !== "pulls" && currentView !== "chat") ? "active" : ""
               }`}
               onClick={() => {
                 if (selectedRepo) {

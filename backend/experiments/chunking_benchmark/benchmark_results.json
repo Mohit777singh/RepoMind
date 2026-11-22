@@ -1,0 +1,1215 @@
+[
+  {
+    "strategy_name": "Baseline (Production)",
+    "chunk_count": 65,
+    "avg_chunk_size_chars": 657.88,
+    "min_chunk_size_chars": 31,
+    "max_chunk_size_chars": 994,
+    "avg_tokens": 70.08,
+    "avg_overlap_chars": 26.8,
+    "indexing_time_ms": 9.05,
+    "embedding_time_ms": 204.8,
+    "avg_retrieval_latency_ms": 9.91,
+    "total_storage_bytes": 199331,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.2833,
+    "mrr": 0.7847,
+    "category_scores": {
+      "Functions": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Classes": {
+        "recall_at_5": 1.0,
+        "mrr": 0.6667,
+        "total_queries": 2
+      },
+      "API Endpoints": {
+        "recall_at_5": 1.0,
+        "mrr": 0.75,
+        "total_queries": 2
+      },
+      "Configuration": {
+        "recall_at_5": 1.0,
+        "mrr": 0.2917,
+        "total_queries": 2
+      },
+      "Documentation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Bug Investigation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      }
+    },
+    "negative_control_max_score": 0.5142,
+    "recorded_limitations": [],
+    "query_details": [
+      {
+        "query_id": "FUNC-01",
+        "category": "Functions",
+        "query_text": "split camelCase and snake_case into sub-tokens and concepts",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.494,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "32-52"
+      },
+      {
+        "query_id": "FUNC-02",
+        "category": "Functions",
+        "query_text": "verify plain password against hashed password with pwdlib",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.6743,
+        "top_file": "backend/app/security.py",
+        "top_lines": "1-18"
+      },
+      {
+        "query_id": "CLASS-01",
+        "category": "Classes",
+        "query_text": "HybridEmbeddingProvider zero-dependency deterministic vector class",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4009,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "72-101"
+      },
+      {
+        "query_id": "CLASS-02",
+        "category": "Classes",
+        "query_text": "class Settings BaseSettings environment variables configuration",
+        "hit": true,
+        "rank": 3,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.2878,
+        "top_file": "README.md",
+        "top_lines": "50-69"
+      },
+      {
+        "query_id": "API-01",
+        "category": "API Endpoints",
+        "query_text": "POST /register new user registration endpoint",
+        "hit": true,
+        "rank": 2,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.5083,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "56-88"
+      },
+      {
+        "query_id": "API-02",
+        "category": "API Endpoints",
+        "query_text": "POST /login user login bearer token generation",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.7731,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "36-59"
+      },
+      {
+        "query_id": "CONF-01",
+        "category": "Configuration",
+        "query_text": "JWT_SECRET_KEY ACCESS_TOKEN_EXPIRE_MINUTES algorithm configuration",
+        "hit": true,
+        "rank": 3,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5196,
+        "top_file": "backend/app/security.py",
+        "top_lines": "17-33"
+      },
+      {
+        "query_id": "CONF-02",
+        "category": "Configuration",
+        "query_text": "EMBEDDING_PROVIDER and CHUNK_SIZE CHUNK_OVERLAP settings",
+        "hit": true,
+        "rank": 4,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4002,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "111-131"
+      },
+      {
+        "query_id": "DOC-01",
+        "category": "Documentation",
+        "query_text": "Technology Stack & Rationale FastAPI SQLAlchemy SQLite React Vite",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.495,
+        "top_file": "README.md",
+        "top_lines": "5-5"
+      },
+      {
+        "query_id": "DOC-02",
+        "category": "Documentation",
+        "query_text": "Database Initialization python create_tables.py and run_backend.py",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.7823,
+        "top_file": "README.md",
+        "top_lines": "113-132"
+      },
+      {
+        "query_id": "BUG-01",
+        "category": "Bug Investigation",
+        "query_text": "Session expired Please log in again 401 dispatch repomind_unauthorized",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5445,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "56-88"
+      },
+      {
+        "query_id": "BUG-02",
+        "category": "Bug Investigation",
+        "query_text": "PyJWTError Could not validate credentials 401 unauthorized exception",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.693,
+        "top_file": "backend/app/security.py",
+        "top_lines": "50-79"
+      },
+      {
+        "query_id": "NEG-01",
+        "category": "Negative Control",
+        "query_text": "GraphQL mutation resolver for bulk issue assignee update and subscriptions",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.5142,
+        "false_positive": true
+      },
+      {
+        "query_id": "NEG-02",
+        "category": "Negative Control",
+        "query_text": "Redis cluster sentinel cache master replica replication configuration",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.2082,
+        "false_positive": false
+      }
+    ]
+  },
+  {
+    "strategy_name": "Fixed-Size",
+    "chunk_count": 64,
+    "avg_chunk_size_chars": 781.91,
+    "min_chunk_size_chars": 366,
+    "max_chunk_size_chars": 800,
+    "avg_tokens": 83.14,
+    "avg_overlap_chars": 148.71,
+    "indexing_time_ms": 5.7,
+    "embedding_time_ms": 258.95,
+    "avg_retrieval_latency_ms": 12.37,
+    "total_storage_bytes": 215218,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.3167,
+    "mrr": 0.8403,
+    "category_scores": {
+      "Functions": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Classes": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "API Endpoints": {
+        "recall_at_5": 1.0,
+        "mrr": 0.75,
+        "total_queries": 2
+      },
+      "Configuration": {
+        "recall_at_5": 1.0,
+        "mrr": 0.2917,
+        "total_queries": 2
+      },
+      "Documentation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Bug Investigation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      }
+    },
+    "negative_control_max_score": 0.5114,
+    "recorded_limitations": [
+      "Splits mid-token, mid-statement, and mid-line without semantic or syntactic context."
+    ],
+    "query_details": [
+      {
+        "query_id": "FUNC-01",
+        "category": "Functions",
+        "query_text": "split camelCase and snake_case into sub-tokens and concepts",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.6,
+        "top_match_score": 0.5134,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "32-55"
+      },
+      {
+        "query_id": "FUNC-02",
+        "category": "Functions",
+        "query_text": "verify plain password against hashed password with pwdlib",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.6726,
+        "top_file": "backend/app/security.py",
+        "top_lines": "1-22"
+      },
+      {
+        "query_id": "CLASS-01",
+        "category": "Classes",
+        "query_text": "HybridEmbeddingProvider zero-dependency deterministic vector class",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.4286,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "65-90"
+      },
+      {
+        "query_id": "CLASS-02",
+        "category": "Classes",
+        "query_text": "class Settings BaseSettings environment variables configuration",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.2645,
+        "top_file": "backend/app/config.py",
+        "top_lines": "1-27"
+      },
+      {
+        "query_id": "API-01",
+        "category": "API Endpoints",
+        "query_text": "POST /register new user registration endpoint",
+        "hit": true,
+        "rank": 2,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5179,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "57-87"
+      },
+      {
+        "query_id": "API-02",
+        "category": "API Endpoints",
+        "query_text": "POST /login user login bearer token generation",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.7308,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "38-59"
+      },
+      {
+        "query_id": "CONF-01",
+        "category": "Configuration",
+        "query_text": "JWT_SECRET_KEY ACCESS_TOKEN_EXPIRE_MINUTES algorithm configuration",
+        "hit": true,
+        "rank": 3,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5517,
+        "top_file": "backend/app/security.py",
+        "top_lines": "18-45"
+      },
+      {
+        "query_id": "CONF-02",
+        "category": "Configuration",
+        "query_text": "EMBEDDING_PROVIDER and CHUNK_SIZE CHUNK_OVERLAP settings",
+        "hit": true,
+        "rank": 4,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4198,
+        "top_file": "README.md",
+        "top_lines": "243-270"
+      },
+      {
+        "query_id": "DOC-01",
+        "category": "Documentation",
+        "query_text": "Technology Stack & Rationale FastAPI SQLAlchemy SQLite React Vite",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.6,
+        "top_match_score": 0.5211,
+        "top_file": "README.md",
+        "top_lines": "1-9"
+      },
+      {
+        "query_id": "DOC-02",
+        "category": "Documentation",
+        "query_text": "Database Initialization python create_tables.py and run_backend.py",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.827,
+        "top_file": "README.md",
+        "top_lines": "105-133"
+      },
+      {
+        "query_id": "BUG-01",
+        "category": "Bug Investigation",
+        "query_text": "Session expired Please log in again 401 dispatch repomind_unauthorized",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5509,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "57-87"
+      },
+      {
+        "query_id": "BUG-02",
+        "category": "Bug Investigation",
+        "query_text": "PyJWTError Could not validate credentials 401 unauthorized exception",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.6987,
+        "top_file": "backend/app/security.py",
+        "top_lines": "39-65"
+      },
+      {
+        "query_id": "NEG-01",
+        "category": "Negative Control",
+        "query_text": "GraphQL mutation resolver for bulk issue assignee update and subscriptions",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.5114,
+        "false_positive": true
+      },
+      {
+        "query_id": "NEG-02",
+        "category": "Negative Control",
+        "query_text": "Redis cluster sentinel cache master replica replication configuration",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.1695,
+        "false_positive": false
+      }
+    ]
+  },
+  {
+    "strategy_name": "Recursive Character",
+    "chunk_count": 72,
+    "avg_chunk_size_chars": 571.29,
+    "min_chunk_size_chars": 42,
+    "max_chunk_size_chars": 796,
+    "avg_tokens": 61.04,
+    "avg_overlap_chars": 0.0,
+    "indexing_time_ms": 4.6,
+    "embedding_time_ms": 223.27,
+    "avg_retrieval_latency_ms": 11.58,
+    "total_storage_bytes": 214499,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.25,
+    "mrr": 0.7986,
+    "category_scores": {
+      "Functions": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Classes": {
+        "recall_at_5": 1.0,
+        "mrr": 0.75,
+        "total_queries": 2
+      },
+      "API Endpoints": {
+        "recall_at_5": 1.0,
+        "mrr": 0.75,
+        "total_queries": 2
+      },
+      "Configuration": {
+        "recall_at_5": 1.0,
+        "mrr": 0.2917,
+        "total_queries": 2
+      },
+      "Documentation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Bug Investigation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      }
+    },
+    "negative_control_max_score": 0.5142,
+    "recorded_limitations": [
+      "Generic separator hierarchy lacks understanding of code syntax or markdown structures."
+    ],
+    "query_details": [
+      {
+        "query_id": "FUNC-01",
+        "category": "Functions",
+        "query_text": "split camelCase and snake_case into sub-tokens and concepts",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.4238,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "26-43"
+      },
+      {
+        "query_id": "FUNC-02",
+        "category": "Functions",
+        "query_text": "verify plain password against hashed password with pwdlib",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.6743,
+        "top_file": "backend/app/security.py",
+        "top_lines": "1-18"
+      },
+      {
+        "query_id": "CLASS-01",
+        "category": "Classes",
+        "query_text": "HybridEmbeddingProvider zero-dependency deterministic vector class",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4339,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "63-85"
+      },
+      {
+        "query_id": "CLASS-02",
+        "category": "Classes",
+        "query_text": "class Settings BaseSettings environment variables configuration",
+        "hit": true,
+        "rank": 2,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.3102,
+        "top_file": "README.md",
+        "top_lines": "107-109"
+      },
+      {
+        "query_id": "API-01",
+        "category": "API Endpoints",
+        "query_text": "POST /register new user registration endpoint",
+        "hit": true,
+        "rank": 2,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.3991,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "35-63"
+      },
+      {
+        "query_id": "API-02",
+        "category": "API Endpoints",
+        "query_text": "POST /login user login bearer token generation",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.8322,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "35-48"
+      },
+      {
+        "query_id": "CONF-01",
+        "category": "Configuration",
+        "query_text": "JWT_SECRET_KEY ACCESS_TOKEN_EXPIRE_MINUTES algorithm configuration",
+        "hit": true,
+        "rank": 3,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5067,
+        "top_file": "backend/app/security.py",
+        "top_lines": "20-33"
+      },
+      {
+        "query_id": "CONF-02",
+        "category": "Configuration",
+        "query_text": "EMBEDDING_PROVIDER and CHUNK_SIZE CHUNK_OVERLAP settings",
+        "hit": true,
+        "rank": 4,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4082,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "111-126"
+      },
+      {
+        "query_id": "DOC-01",
+        "category": "Documentation",
+        "query_text": "Technology Stack & Rationale FastAPI SQLAlchemy SQLite React Vite",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.4867,
+        "top_file": "README.md",
+        "top_lines": "1-5"
+      },
+      {
+        "query_id": "DOC-02",
+        "category": "Documentation",
+        "query_text": "Database Initialization python create_tables.py and run_backend.py",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.7823,
+        "top_file": "README.md",
+        "top_lines": "111-132"
+      },
+      {
+        "query_id": "BUG-01",
+        "category": "Bug Investigation",
+        "query_text": "Session expired Please log in again 401 dispatch repomind_unauthorized",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.562,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "65-88"
+      },
+      {
+        "query_id": "BUG-02",
+        "category": "Bug Investigation",
+        "query_text": "PyJWTError Could not validate credentials 401 unauthorized exception",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.7084,
+        "top_file": "backend/app/security.py",
+        "top_lines": "50-69"
+      },
+      {
+        "query_id": "NEG-01",
+        "category": "Negative Control",
+        "query_text": "GraphQL mutation resolver for bulk issue assignee update and subscriptions",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.5142,
+        "false_positive": true
+      },
+      {
+        "query_id": "NEG-02",
+        "category": "Negative Control",
+        "query_text": "Redis cluster sentinel cache master replica replication configuration",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.2363,
+        "false_positive": false
+      }
+    ]
+  },
+  {
+    "strategy_name": "Code-Aware (No AST)",
+    "chunk_count": 99,
+    "avg_chunk_size_chars": 415.88,
+    "min_chunk_size_chars": 29,
+    "max_chunk_size_chars": 1403,
+    "avg_tokens": 44.39,
+    "avg_overlap_chars": 0.0,
+    "indexing_time_ms": 7.88,
+    "embedding_time_ms": 222.37,
+    "avg_retrieval_latency_ms": 13.97,
+    "total_storage_bytes": 247973,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.2833,
+    "mrr": 0.8403,
+    "category_scores": {
+      "Functions": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Classes": {
+        "recall_at_5": 1.0,
+        "mrr": 0.625,
+        "total_queries": 2
+      },
+      "API Endpoints": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Configuration": {
+        "recall_at_5": 1.0,
+        "mrr": 0.4167,
+        "total_queries": 2
+      },
+      "Documentation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Bug Investigation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      }
+    },
+    "negative_control_max_score": 0.5281,
+    "recorded_limitations": [
+      "Regex heuristic cannot parse multiline decorators or complex nested closures.",
+      "JSX inline function expressions in TypeScript can lead to misaligned boundaries.",
+      "Indentation-based splitting assumes PEP-8 consistent formatting."
+    ],
+    "query_details": [
+      {
+        "query_id": "FUNC-01",
+        "category": "Functions",
+        "query_text": "split camelCase and snake_case into sub-tokens and concepts",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.4792,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "32-63"
+      },
+      {
+        "query_id": "FUNC-02",
+        "category": "Functions",
+        "query_text": "verify plain password against hashed password with pwdlib",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.6627,
+        "top_file": "backend/app/security.py",
+        "top_lines": "14-16"
+      },
+      {
+        "query_id": "CLASS-01",
+        "category": "Classes",
+        "query_text": "HybridEmbeddingProvider zero-dependency deterministic vector class",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4102,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "72-110"
+      },
+      {
+        "query_id": "CLASS-02",
+        "category": "Classes",
+        "query_text": "class Settings BaseSettings environment variables configuration",
+        "hit": true,
+        "rank": 4,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.27,
+        "top_file": "README.md",
+        "top_lines": "50-73"
+      },
+      {
+        "query_id": "API-01",
+        "category": "API Endpoints",
+        "query_text": "POST /register new user registration endpoint",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.415,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "7-15"
+      },
+      {
+        "query_id": "API-02",
+        "category": "API Endpoints",
+        "query_text": "POST /login user login bearer token generation",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.7855,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "36-57"
+      },
+      {
+        "query_id": "CONF-01",
+        "category": "Configuration",
+        "query_text": "JWT_SECRET_KEY ACCESS_TOKEN_EXPIRE_MINUTES algorithm configuration",
+        "hit": true,
+        "rank": 3,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5067,
+        "top_file": "backend/app/security.py",
+        "top_lines": "20-34"
+      },
+      {
+        "query_id": "CONF-02",
+        "category": "Configuration",
+        "query_text": "EMBEDDING_PROVIDER and CHUNK_SIZE CHUNK_OVERLAP settings",
+        "hit": true,
+        "rank": 2,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4962,
+        "top_file": "README.md",
+        "top_lines": "256-264"
+      },
+      {
+        "query_id": "DOC-01",
+        "category": "Documentation",
+        "query_text": "Technology Stack & Rationale FastAPI SQLAlchemy SQLite React Vite",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.495,
+        "top_file": "README.md",
+        "top_lines": "5-5"
+      },
+      {
+        "query_id": "DOC-02",
+        "category": "Documentation",
+        "query_text": "Database Initialization python create_tables.py and run_backend.py",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.8268,
+        "top_file": "README.md",
+        "top_lines": "128-132"
+      },
+      {
+        "query_id": "BUG-01",
+        "category": "Bug Investigation",
+        "query_text": "Session expired Please log in again 401 dispatch repomind_unauthorized",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5571,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "49-82"
+      },
+      {
+        "query_id": "BUG-02",
+        "category": "Bug Investigation",
+        "query_text": "PyJWTError Could not validate credentials 401 unauthorized exception",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.693,
+        "top_file": "backend/app/security.py",
+        "top_lines": "50-79"
+      },
+      {
+        "query_id": "NEG-01",
+        "category": "Negative Control",
+        "query_text": "GraphQL mutation resolver for bulk issue assignee update and subscriptions",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.5281,
+        "false_positive": true
+      },
+      {
+        "query_id": "NEG-02",
+        "category": "Negative Control",
+        "query_text": "Redis cluster sentinel cache master replica replication configuration",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.2082,
+        "false_positive": false
+      }
+    ]
+  },
+  {
+    "strategy_name": "Markdown-Aware",
+    "chunk_count": 58,
+    "avg_chunk_size_chars": 709.67,
+    "min_chunk_size_chars": 3,
+    "max_chunk_size_chars": 3105,
+    "avg_tokens": 75.83,
+    "avg_overlap_chars": 0.0,
+    "indexing_time_ms": 5.23,
+    "embedding_time_ms": 214.43,
+    "avg_retrieval_latency_ms": 10.41,
+    "total_storage_bytes": 171936,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.2833,
+    "mrr": 0.9444,
+    "category_scores": {
+      "Functions": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Classes": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "API Endpoints": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Configuration": {
+        "recall_at_5": 1.0,
+        "mrr": 0.6667,
+        "total_queries": 2
+      },
+      "Documentation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Bug Investigation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      }
+    },
+    "negative_control_max_score": 0.5142,
+    "recorded_limitations": [
+      "Designed specifically for Markdown and documentation. On source code, falls back to structural sections."
+    ],
+    "query_details": [
+      {
+        "query_id": "FUNC-01",
+        "category": "Functions",
+        "query_text": "split camelCase and snake_case into sub-tokens and concepts",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.4561,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "25-51"
+      },
+      {
+        "query_id": "FUNC-02",
+        "category": "Functions",
+        "query_text": "verify plain password against hashed password with pwdlib",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.6743,
+        "top_file": "backend/app/security.py",
+        "top_lines": "1-18"
+      },
+      {
+        "query_id": "CLASS-01",
+        "category": "Classes",
+        "query_text": "HybridEmbeddingProvider zero-dependency deterministic vector class",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.4009,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "68-97"
+      },
+      {
+        "query_id": "CLASS-02",
+        "category": "Classes",
+        "query_text": "class Settings BaseSettings environment variables configuration",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.2517,
+        "top_file": "backend/app/config.py",
+        "top_lines": "1-30"
+      },
+      {
+        "query_id": "API-01",
+        "category": "API Endpoints",
+        "query_text": "POST /register new user registration endpoint",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4278,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "1-22"
+      },
+      {
+        "query_id": "API-02",
+        "category": "API Endpoints",
+        "query_text": "POST /login user login bearer token generation",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.7944,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "23-47"
+      },
+      {
+        "query_id": "CONF-01",
+        "category": "Configuration",
+        "query_text": "JWT_SECRET_KEY ACCESS_TOKEN_EXPIRE_MINUTES algorithm configuration",
+        "hit": true,
+        "rank": 3,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5442,
+        "top_file": "backend/app/security.py",
+        "top_lines": "19-47"
+      },
+      {
+        "query_id": "CONF-02",
+        "category": "Configuration",
+        "query_text": "EMBEDDING_PROVIDER and CHUNK_SIZE CHUNK_OVERLAP settings",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4406,
+        "top_file": "backend/app/config.py",
+        "top_lines": "31-57"
+      },
+      {
+        "query_id": "DOC-01",
+        "category": "Documentation",
+        "query_text": "Technology Stack & Rationale FastAPI SQLAlchemy SQLite React Vite",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.495,
+        "top_file": "README.md",
+        "top_lines": "5-5"
+      },
+      {
+        "query_id": "DOC-02",
+        "category": "Documentation",
+        "query_text": "Database Initialization python create_tables.py and run_backend.py",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.8268,
+        "top_file": "README.md",
+        "top_lines": "128-133"
+      },
+      {
+        "query_id": "BUG-01",
+        "category": "Bug Investigation",
+        "query_text": "Session expired Please log in again 401 dispatch repomind_unauthorized",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5643,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "48-79"
+      },
+      {
+        "query_id": "BUG-02",
+        "category": "Bug Investigation",
+        "query_text": "PyJWTError Could not validate credentials 401 unauthorized exception",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.693,
+        "top_file": "backend/app/security.py",
+        "top_lines": "48-79"
+      },
+      {
+        "query_id": "NEG-01",
+        "category": "Negative Control",
+        "query_text": "GraphQL mutation resolver for bulk issue assignee update and subscriptions",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.5142,
+        "false_positive": true
+      },
+      {
+        "query_id": "NEG-02",
+        "category": "Negative Control",
+        "query_text": "Redis cluster sentinel cache master replica replication configuration",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.128,
+        "false_positive": false
+      }
+    ]
+  },
+  {
+    "strategy_name": "Semantic (Similarity-Based)",
+    "chunk_count": 88,
+    "avg_chunk_size_chars": 465.73,
+    "min_chunk_size_chars": 30,
+    "max_chunk_size_chars": 3105,
+    "avg_tokens": 49.94,
+    "avg_overlap_chars": 0.56,
+    "indexing_time_ms": 270.16,
+    "embedding_time_ms": 242.83,
+    "avg_retrieval_latency_ms": 13.8,
+    "total_storage_bytes": 230764,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.3167,
+    "mrr": 0.8958,
+    "category_scores": {
+      "Functions": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Classes": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "API Endpoints": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Configuration": {
+        "recall_at_5": 1.0,
+        "mrr": 0.375,
+        "total_queries": 2
+      },
+      "Documentation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      },
+      "Bug Investigation": {
+        "recall_at_5": 1.0,
+        "mrr": 1.0,
+        "total_queries": 2
+      }
+    },
+    "negative_control_max_score": 0.5146,
+    "recorded_limitations": [
+      "Uses deterministic subword hashing, not a deep contextual transformer language model.",
+      "Sensitive to threshold tuning and vocabulary density of code subwords."
+    ],
+    "query_details": [
+      {
+        "query_id": "FUNC-01",
+        "category": "Functions",
+        "query_text": "split camelCase and snake_case into sub-tokens and concepts",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.6,
+        "top_match_score": 0.4238,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "26-43"
+      },
+      {
+        "query_id": "FUNC-02",
+        "category": "Functions",
+        "query_text": "verify plain password against hashed password with pwdlib",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.6748,
+        "top_file": "backend/app/security.py",
+        "top_lines": "11-18"
+      },
+      {
+        "query_id": "CLASS-01",
+        "category": "Classes",
+        "query_text": "HybridEmbeddingProvider zero-dependency deterministic vector class",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.5326,
+        "top_file": "backend/app/services/embedding_service.py",
+        "top_lines": "69-79"
+      },
+      {
+        "query_id": "CLASS-02",
+        "category": "Classes",
+        "query_text": "class Settings BaseSettings environment variables configuration",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.2863,
+        "top_file": "backend/app/config.py",
+        "top_lines": "10-22"
+      },
+      {
+        "query_id": "API-01",
+        "category": "API Endpoints",
+        "query_text": "POST /register new user registration endpoint",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.453,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "13-22"
+      },
+      {
+        "query_id": "API-02",
+        "category": "API Endpoints",
+        "query_text": "POST /login user login bearer token generation",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.7944,
+        "top_file": "backend/app/routers/auth.py",
+        "top_lines": "24-48"
+      },
+      {
+        "query_id": "CONF-01",
+        "category": "Configuration",
+        "query_text": "JWT_SECRET_KEY ACCESS_TOKEN_EXPIRE_MINUTES algorithm configuration",
+        "hit": true,
+        "rank": 2,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.5067,
+        "top_file": "backend/app/security.py",
+        "top_lines": "20-33"
+      },
+      {
+        "query_id": "CONF-02",
+        "category": "Configuration",
+        "query_text": "EMBEDDING_PROVIDER and CHUNK_SIZE CHUNK_OVERLAP settings",
+        "hit": true,
+        "rank": 4,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.4648,
+        "top_file": "README.md",
+        "top_lines": "256-267"
+      },
+      {
+        "query_id": "DOC-01",
+        "category": "Documentation",
+        "query_text": "Technology Stack & Rationale FastAPI SQLAlchemy SQLite React Vite",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.495,
+        "top_file": "README.md",
+        "top_lines": "5-5"
+      },
+      {
+        "query_id": "DOC-02",
+        "category": "Documentation",
+        "query_text": "Database Initialization python create_tables.py and run_backend.py",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.6267,
+        "top_file": "README.md",
+        "top_lines": "128-145"
+      },
+      {
+        "query_id": "BUG-01",
+        "category": "Bug Investigation",
+        "query_text": "Session expired Please log in again 401 dispatch repomind_unauthorized",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.2,
+        "top_match_score": 0.7299,
+        "top_file": "frontend/src/api.ts",
+        "top_lines": "65-70"
+      },
+      {
+        "query_id": "BUG-02",
+        "category": "Bug Investigation",
+        "query_text": "PyJWTError Could not validate credentials 401 unauthorized exception",
+        "hit": true,
+        "rank": 1,
+        "precision_at_5": 0.4,
+        "top_match_score": 0.7084,
+        "top_file": "backend/app/security.py",
+        "top_lines": "50-69"
+      },
+      {
+        "query_id": "NEG-01",
+        "category": "Negative Control",
+        "query_text": "GraphQL mutation resolver for bulk issue assignee update and subscriptions",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.5146,
+        "false_positive": true
+      },
+      {
+        "query_id": "NEG-02",
+        "category": "Negative Control",
+        "query_text": "Redis cluster sentinel cache master replica replication configuration",
+        "has_ground_truth": false,
+        "max_retrieved_score": 0.1424,
+        "false_positive": false
+      }
+    ]
+  }
+]
