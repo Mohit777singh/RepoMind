@@ -20,9 +20,18 @@ class CodeIntelligenceService:
         self,
         embedding_service: EmbeddingService | None = None,
         llm_service: LLMService | None = None,
+        retrieval_coordinator: Any | None = None,
     ):
         self.embedding_service = embedding_service or EmbeddingService()
         self.llm_service = llm_service or LLMService()
+        self._retrieval_coordinator = retrieval_coordinator
+
+    def _get_retrieval_coordinator(self):
+        if self._retrieval_coordinator is None:
+            from app.services.vector_store.retrieval_service import VectorRetrievalCoordinator
+
+            self._retrieval_coordinator = VectorRetrievalCoordinator()
+        return self._retrieval_coordinator
 
     async def search_code(
         self,
@@ -34,61 +43,93 @@ class CodeIntelligenceService:
     ) -> list[dict[str, Any]]:
         """
         Performs semantic & hybrid code retrieval across indexed code chunks.
+        Routes via Stage 2D VectorRetrievalCoordinator (`disabled` when QDRANT_ENABLED=false,
+        `shadow` default when QDRANT_ENABLED=true, or isolated opt-in `vector_only`).
         """
         clean_q = query.strip()
         if not clean_q:
             return []
 
-        # 1. Generate query embedding
-        query_emb = await self.embedding_service.get_embedding(clean_q)
+        async def _sqlite_search() -> list[dict[str, Any]]:
+            # 1. Generate query embedding
+            query_emb = await self.embedding_service.get_embedding(clean_q)
 
-        # 2. Query code chunks from database
-        chunk_query = db.query(CodeChunk, Repository.full_name).join(
-            Repository, CodeChunk.repository_id == Repository.id
-        )
-        if user_id is not None:
-            chunk_query = chunk_query.filter(Repository.user_id == user_id)
-        if repository_id:
-            chunk_query = chunk_query.filter(CodeChunk.repository_id == repository_id)
-        # Guarantee strict code-only scoping for code intelligence search
-        chunk_query = chunk_query.filter(CodeChunk.source_type == "code")
-
-        # Intelligent candidate pre-filtering across the entire repository
-        candidates = fetch_candidate_chunks(chunk_query, clean_q, max_candidates=300)
-        if not candidates:
-            return []
-
-        scored_results: list[dict[str, Any]] = []
-        for chunk, repo_full_name in candidates:
-            score = self.embedding_service.hybrid_relevance_score(
-                query=clean_q,
-                query_embedding=query_emb,
-                content=chunk.content,
-                content_embedding=chunk.embedding,
-                file_path=chunk.file_path,
+            # 2. Query code chunks from database
+            chunk_query = db.query(CodeChunk, Repository.full_name).join(
+                Repository, CodeChunk.repository_id == Repository.id
             )
-            # Filter negligible matches
-            if score >= 0.12:
-                scored_results.append(
-                    {
-                        "id": chunk.id,
-                        "type": "code_chunk",
-                        "repository_id": chunk.repository_id,
-                        "repository_name": repo_full_name,
-                        "file_path": chunk.file_path,
-                        "language": chunk.language or "text",
-                        "start_line": chunk.start_line,
-                        "end_line": chunk.end_line,
-                        "content": chunk.content,
-                        "relevance_score": score,
-                    }
+            if user_id is not None:
+                chunk_query = chunk_query.filter(Repository.user_id == user_id)
+            if repository_id:
+                chunk_query = chunk_query.filter(CodeChunk.repository_id == repository_id)
+            # Guarantee strict code-only scoping for code intelligence search
+            chunk_query = chunk_query.filter(CodeChunk.source_type == "code")
+
+            # Intelligent candidate pre-filtering across the entire repository
+            candidates = fetch_candidate_chunks(chunk_query, clean_q, max_candidates=300)
+            if not candidates:
+                return []
+
+            scored_results: list[dict[str, Any]] = []
+            for chunk, repo_full_name in candidates:
+                score = self.embedding_service.hybrid_relevance_score(
+                    query=clean_q,
+                    query_embedding=query_emb,
+                    content=chunk.content,
+                    content_embedding=chunk.embedding,
+                    file_path=chunk.file_path,
                 )
+                # Filter negligible matches
+                if score >= 0.12:
+                    scored_results.append(
+                        {
+                            "id": chunk.id,
+                            "type": "code_chunk",
+                            "repository_id": chunk.repository_id,
+                            "repository_name": repo_full_name,
+                            "file_path": chunk.file_path,
+                            "source_type": "code",
+                            "language": chunk.language or "text",
+                            "start_line": chunk.start_line,
+                            "end_line": chunk.end_line,
+                            "content": chunk.content,
+                            "relevance_score": score,
+                        }
+                    )
 
-        # 3. Sort by relevance descending
-        scored_results.sort(key=lambda x: x["relevance_score"], reverse=True)
+            # 3. Sort by relevance descending
+            scored_results.sort(key=lambda x: x["relevance_score"], reverse=True)
 
-        # 4. Conservative, source-aware deduplication
-        return deduplicate_evidence_chunks(scored_results, limit)
+            # 4. Conservative, source-aware deduplication
+            return deduplicate_evidence_chunks(scored_results, limit)
+
+        coordinator = self._get_retrieval_coordinator()
+        raw_results = await coordinator.execute_retrieval(
+            db,
+            query=clean_q,
+            repository_id=repository_id,
+            user_id=user_id,
+            allowed_repository_ids=None,
+            limit=limit,
+            min_sim=0.12,
+            source_types=["code"],
+            sqlite_executor=_sqlite_search,
+        )
+        return [
+            {
+                "id": item["id"],
+                "type": "code_chunk",
+                "repository_id": item["repository_id"],
+                "repository_name": item["repository_name"],
+                "file_path": item["file_path"],
+                "language": item.get("language") or "text",
+                "start_line": item["start_line"],
+                "end_line": item["end_line"],
+                "content": item["content"],
+                "relevance_score": item["relevance_score"],
+            }
+            for item in raw_results
+        ]
 
     async def search_investigations(
         self,

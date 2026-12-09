@@ -1,4 +1,23 @@
 services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    container_name: repomind-qdrant
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+      - qdrant_snapshots:/qdrant/snapshots
+    mem_limit: 512m
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "/usr/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   backend:
     build:
       context: .
@@ -19,9 +38,41 @@ services:
       - LLM_FALLBACK_PROVIDER=${LLM_FALLBACK_PROVIDER:-gemini}
       - LLM_EXTERNAL_FALLBACK_ENABLED=${LLM_EXTERNAL_FALLBACK_ENABLED:-true}
       - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-180}
+      # Vector store & Qdrant settings (container resolves Qdrant via Docker service DNS `qdrant:6333`)
+      - QDRANT_ENABLED=${QDRANT_ENABLED:-false}
+      - QDRANT_URL=${DOCKER_QDRANT_URL:-http://qdrant:6333}
+      - QDRANT_GRPC_PORT=${QDRANT_GRPC_PORT:-6334}
+      - QDRANT_PREFER_GRPC=${QDRANT_PREFER_GRPC:-true}
+      - QDRANT_API_KEY=${QDRANT_API_KEY:-}
+      - QDRANT_VERIFY_TLS=${QDRANT_VERIFY_TLS:-true}
+      - QDRANT_CA_CERT_PATH=${QDRANT_CA_CERT_PATH:-}
+      - QDRANT_COLLECTION=${QDRANT_COLLECTION:-repomind_chunks_minilm_384d_v3}
+      - QDRANT_COLLECTION_VERSION=${QDRANT_COLLECTION_VERSION:-minilm-384d-v3}
+      - QDRANT_VECTOR_SIZE=${QDRANT_VECTOR_SIZE:-384}
+      - QDRANT_TIMEOUT_SECONDS=${QDRANT_TIMEOUT_SECONDS:-2.0}
+      - QDRANT_RETRIEVAL_MODE=${QDRANT_RETRIEVAL_MODE:-shadow}
+      - QDRANT_SHADOW_TIMEOUT_SECONDS=${QDRANT_SHADOW_TIMEOUT_SECONDS:-2.5}
+      - QDRANT_SEARCH_PREFETCH_K=${QDRANT_SEARCH_PREFETCH_K:-150}
+      - QDRANT_CIRCUIT_BREAKER_THRESHOLD=${QDRANT_CIRCUIT_BREAKER_THRESHOLD:-3}
+      - QDRANT_CIRCUIT_BREAKER_COOLDOWN_SECONDS=${QDRANT_CIRCUIT_BREAKER_COOLDOWN_SECONDS:-30.0}
+      - MINILM_MODEL_NAME=${MINILM_MODEL_NAME:-sentence-transformers/all-MiniLM-L6-v2}
+      - MINILM_WINDOW_MAX_TOKENS=${MINILM_WINDOW_MAX_TOKENS:-256}
+      - MINILM_WINDOW_OVERLAP_TOKENS=${MINILM_WINDOW_OVERLAP_TOKENS:-48}
+      - FASTEMBED_CACHE_PATH=${FASTEMBED_CACHE_PATH:-/app/.cache/fastembed}
+      - VECTOR_SYNC_ENABLED=${VECTOR_SYNC_ENABLED:-true}
+      - VECTOR_OUTBOX_MAX_PENDING=${VECTOR_OUTBOX_MAX_PENDING:-2000}
+      - VECTOR_OUTBOX_MAX_GLOBAL_PENDING=${VECTOR_OUTBOX_MAX_GLOBAL_PENDING:-50000}
+      - VECTOR_PASS3_ENABLED=${VECTOR_PASS3_ENABLED:-true}
+      - VECTOR_PASS3_SWEEP_INTERVAL_SECONDS=${VECTOR_PASS3_SWEEP_INTERVAL_SECONDS:-900.0}
+      - VECTOR_PASS3_RETRY_COOLDOWN_SECONDS=${VECTOR_PASS3_RETRY_COOLDOWN_SECONDS:-60.0}
+      - VECTOR_PASS3_LEASE_TTL_SECONDS=${VECTOR_PASS3_LEASE_TTL_SECONDS:-300.0}
     volumes:
       - ./backend:/app/backend
       - ./repomind.db:/app/repomind.db
+      - ./backups:/app/backups
+      - fastembed_cache:/app/.cache/fastembed
+    mem_limit: 1536m
+    cpus: 2.0
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -74,3 +125,6 @@ services:
 
 volumes:
   postgres_data:
+  qdrant_data:
+  qdrant_snapshots:
+  fastembed_cache:

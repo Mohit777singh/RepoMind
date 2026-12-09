@@ -1,6 +1,7 @@
+import uuid
 from datetime import timezone
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.authorization import get_owned_repository
@@ -25,9 +26,18 @@ router = APIRouter(tags=["Issue Intelligence & Debugging"])
 @router.post("/issues/{issue_id}/diagnose", response_model=IssueAnalysisResponse)
 async def diagnose_single_issue(
     issue_id: int,
+    request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    trace_id = (
+        request.headers.get("X-Request-ID")
+        or request.headers.get("X-Trace-ID")
+        or f"trace_{uuid.uuid4().hex[:16]}"
+    )
+    response.headers["X-Trace-ID"] = trace_id
+
     issue = db.query(Issue).join(Repository).filter(
         Issue.id == issue_id, Repository.user_id == current_user.id
     ).first()
@@ -35,16 +45,18 @@ async def diagnose_single_issue(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Issue with ID {issue_id} not found",
+            headers={"X-Trace-ID": trace_id},
         )
 
     try:
         triage_service = TriageService()
-        analysis = await triage_service.diagnose_issue(issue, db)
+        analysis = await triage_service.diagnose_issue(issue, db, trace_id=trace_id)
     except LLMServiceError as llm_err:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"AI Intelligence unavailable: {str(llm_err)}",
+            headers={"X-Trace-ID": trace_id},
         )
     except Exception as err:
         db.rollback()
@@ -64,6 +76,7 @@ async def diagnose_single_issue(
 @router.get("/issues/{issue_id}/analysis", response_model=IssueAnalysisResponse)
 async def get_issue_analysis(
     issue_id: int,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -120,6 +133,9 @@ async def get_issue_analysis(
         except Exception as err:
             db.rollback()
             raise err
+
+    if getattr(analysis, "trace_id", None):
+        response.headers["X-Trace-ID"] = analysis.trace_id
 
     recs = (
         db.query(ActionRecommendation)

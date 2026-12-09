@@ -16,4 +16,13 @@ node_modules
 .env
 *.log
 scratch
+backups
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.snapshot
+.venv
+venv
 repomind_backup_*.db

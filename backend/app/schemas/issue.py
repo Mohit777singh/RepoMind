@@ -17,6 +17,7 @@ class IssueResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None = None
+    provenance: str = "github_issue"
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -26,6 +27,8 @@ class PaginatedIssuesResponse(BaseModel):
     page: int
     per_page: int
     total_pages: int
+    total_open: int = 0
+    total_closed: int = 0
 
 class DuplicateMatch(BaseModel):
     issue_id: int

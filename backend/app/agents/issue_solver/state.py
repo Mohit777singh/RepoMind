@@ -25,6 +25,7 @@ class IssueSolverState(TypedDict, total=False):
     evidence: list[dict[str, Any]]
     retrieval_history: list[str]
     retrieval_hop_count: int
+    new_chunks_retrieved_in_last_hop: int
 
     # Node 3: Evidence Analysis
     evidence_analysis: dict[str, Any]
@@ -34,6 +35,8 @@ class IssueSolverState(TypedDict, total=False):
 
     # Node 6: Evidence Validation
     evidence_validation: dict[str, Any]
+    unknowns: list[dict[str, Any]]
+    suppress_ungrounded_components: bool
 
     # Node 7: Solution Planning
     solution: dict[str, Any]
@@ -41,6 +44,9 @@ class IssueSolverState(TypedDict, total=False):
 
     # Node 8: Patch Generation
     patch: dict[str, Any]
+    target_baselines: dict[str, Any]
+    baseline_commit_sha: str | None
+    baseline_resolution: dict[str, Any]
 
     # Node 9 & 10: Patch Validation and Self-Correction
     patch_validation: dict[str, Any]
@@ -50,6 +56,8 @@ class IssueSolverState(TypedDict, total=False):
     test_plan: dict[str, Any]
 
     # Node 12: Final Output and Telemetry
+    trace_id: str
+    execution_mode: str
     final_analysis: dict[str, Any]
     status: str
     errors: list[str]

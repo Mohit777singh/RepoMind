@@ -14,12 +14,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy and install Python dependencies (cached build layer)
 COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install --no-cache-dir -r /app/backend/requirements.txt
+RUN pip install --no-cache-dir -r /app/backend/requirements.txt && pip check
+
+# Create persistent cache & backup mount points cleanly
+RUN mkdir -p /app/.cache/fastembed /app/backups
+ENV FASTEMBED_CACHE_PATH=/app/.cache/fastembed
 
 # Copy backend application source
 COPY backend/ /app/backend/
 
 EXPOSE 8000
 
-# Start FastAPI with auto-reload enabled for development
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--app-dir", "backend"]
+# Production single-worker Uvicorn without auto-reload (preserves in-process telemetry & bounded ONNX RAM)
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--app-dir", "backend"]

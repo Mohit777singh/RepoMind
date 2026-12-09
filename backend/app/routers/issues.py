@@ -15,7 +15,12 @@ from app.schemas.issue import (
     PaginatedIssuesResponse,
 )
 from app.services.code_intelligence_service import CodeIntelligenceService
-from app.services.embedding_service import EmbeddingService
+from app.services.embedding_service import (
+    EMBEDDING_DIM,
+    HASH_EMBEDDING_MODEL,
+    HASH_EMBEDDING_VERSION,
+    EmbeddingService,
+)
 from app.services.rag_service import RAGService
 
 from app.security import get_current_user
@@ -65,12 +70,18 @@ def get_repository_issues(
         .all()
     )
 
+    # Repository-wide open / closed issue counts for accurate telemetry
+    total_open = db.query(Issue).filter(Issue.repository_id == repo_id, Issue.state == "open").count()
+    total_closed = db.query(Issue).filter(Issue.repository_id == repo_id, Issue.state == "closed").count()
+
     return PaginatedIssuesResponse(
         items=[IssueResponse.model_validate(i) for i in issues],
         total=total,
         page=page,
         per_page=per_page,
         total_pages=total_pages,
+        total_open=total_open,
+        total_closed=total_closed,
     )
 
 @router.get("/repositories/{repo_id}/labels", response_model=list[str])
@@ -155,12 +166,33 @@ async def get_duplicate_candidates(
     if not other_issues:
         return DuplicateIssuesResponse(issue_id=issue.id, issue_number=issue.issue_number, candidates=[])
 
-    embedding_service = EmbeddingService()
+    # Pin duplicate similarity explicitly to deterministic 128D local hash vectors
+    # so enabling Qdrant/MiniLM 384D for `code` does not trigger slow per-issue ONNX scans.
+    embedding_service = EmbeddingService(provider="local")
+    if embedding_service.dimension != EMBEDDING_DIM:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Duplicate detection requires 128D local embedding compatibility.",
+        )
+
     issue_emb = await embedding_service.get_embedding(f"{issue.title} {issue.body or ''}")
+    if len(issue_emb) != EMBEDDING_DIM:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Issue embedding failed 128D compatibility check.",
+        )
 
     scored = []
     for other in other_issues:
         cand_emb = await embedding_service.get_embedding(f"{other.title} {other.body or ''}")
+        if not embedding_service.is_compatible_metadata(
+            stored_provider="local",
+            stored_model=HASH_EMBEDDING_MODEL,
+            stored_dim=len(cand_emb),
+            stored_version=HASH_EMBEDDING_VERSION,
+            stored_vector=cand_emb,
+        ):
+            continue
         sim = embedding_service.cosine_similarity(issue_emb, cand_emb)
         if sim >= 0.25:
             scored.append((sim, other))

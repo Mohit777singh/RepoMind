@@ -185,11 +185,22 @@ class SolutionPlan(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
+class PatchEdit(BaseModel):
+    """Exact verbatim search-and-replace block compiled deterministically to unified diff."""
+    file_path: str | None = None
+    start_line_hint: int | None = None
+    original_code: str = Field(..., description="Exact verbatim contiguous lines from the target baseline file")
+    replacement_code: str = Field(..., description="Replacement code lines")
+
+    model_config = ConfigDict(extra="ignore")
+
+
 class PatchProposal(BaseModel):
     """Proposed unified diff code patch (supports single-file and multi-file patches)."""
     target_file: str | None = None
     target_files: list[str] = Field(default_factory=list, description="All target files affected by the patch")
     unified_diff: str | None = None
+    edits: list[PatchEdit] = Field(default_factory=list, description="Structured exact-match edits compiled against baseline")
     patch_explanation: str = Field(default="", description="Explanation of the code modifications")
     can_safely_patch: bool = Field(default=False, description="False if evidence is insufficient to propose a safe patch")
     safety_reason: str | None = None
@@ -266,6 +277,7 @@ class GraphInvestigationResult(BaseModel):
     patch_validation: PatchValidationResult | None = None
     test_plan: VerificationTestPlan | None = None
     investigation_status: Literal["completed", "insufficient_evidence", "error"] = "completed"
+    trace_id: str | None = None
     provider_info: dict[str, Any] = Field(default_factory=dict)
     analyzed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

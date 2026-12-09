@@ -97,11 +97,15 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
   };
 
   const handleClose = () => {
+    const wasRunningOrStarted = activeJob !== null;
     if (pollTimerRef.current) clearInterval(pollTimerRef.current);
     setRepoInput("");
     setError(null);
     setIsSubmitting(false);
     setActiveJob(null);
+    if (wasRunningOrStarted) {
+      onSuccess();
+    }
     onClose();
   };
 
@@ -338,7 +342,11 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
                 <span>Background worker picking up ingestion task...</span>
               )}
               {activeJob.status === "running" && (
-                <span>Fetching metadata & paginating issues from GitHub REST API...</span>
+                <span>
+                  {activeJob.total_issues_ingested > 0
+                    ? `Ingesting issues... (${activeJob.total_issues_ingested} issues stored)`
+                    : "Fetching metadata & paginating issues from GitHub REST API..."}
+                </span>
               )}
               {activeJob.status === "completed" && (
                 <span style={{ color: "#34d399", fontWeight: 600 }}>

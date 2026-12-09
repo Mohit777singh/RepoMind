@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 from typing import Any
+import uuid
 from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.code_chunk import CodeChunk
@@ -13,6 +14,11 @@ from app.models.repository import Repository
 from app.services.code_chunker import EXTENSION_TO_LANGUAGE, CodeChunker
 from app.services.embedding_service import EmbeddingService
 from app.services.github_client import GitHubClient
+from app.services.vector_store.outbox_service import (
+    enqueue_file_deletes,
+    enqueue_file_upsert,
+    schedule_outbox_drain,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -169,14 +175,32 @@ class CodeIndexingService:
         try:
             owner = repository.owner
             repo_name = repository.name
+            if not getattr(repository, "vector_generation", None):
+                repository.vector_generation = str(uuid.uuid4())
+                db.flush()
+            repo_generation = repository.vector_generation
             active_provider = self.embedding_service.provider
             active_model = self.embedding_service.model
             active_dim = self.embedding_service.dimension
 
-            # 1. Fetch complete repository tree from GitHub
+            # 1. Fetch complete repository tree from GitHub (with truncation metadata)
             tree_entries: list[dict[str, Any]] = []
+            tree_truncated = False
             try:
-                tree_entries = await self.github_client.get_repository_tree(owner, repo_name)
+                tree_meta = await self.github_client.get_repository_tree_with_metadata(owner, repo_name)
+                if isinstance(tree_meta, dict) and isinstance(tree_meta.get("tree"), list):
+                    tree_entries = tree_meta["tree"]
+                    tree_truncated = bool(tree_meta.get("truncated", False))
+                    if tree_truncated:
+                        logger.warning(
+                            f"GitHub repository tree for {repository.full_name} is truncated; "
+                            "baseline completeness across unindexed files cannot be guaranteed."
+                        )
+                else:
+                    # Compatibility fallback for test mocks overriding only get_repository_tree()
+                    fallback_tree = await self.github_client.get_repository_tree(owner, repo_name)
+                    if isinstance(fallback_tree, list):
+                        tree_entries = fallback_tree
             except Exception as e:
                 logger.warning(f"Failed to fetch GitHub tree for {repository.full_name}: {e}")
 
@@ -211,6 +235,9 @@ class CodeIndexingService:
                     CodeChunk.file_hash,
                     CodeChunk.embedding_dim,
                     CodeChunk.embedding_provider,
+                    CodeChunk.embedding_model,
+                    CodeChunk.embedding_version,
+                    CodeChunk.embedding.isnot(None).label("has_embedding"),
                 )
                 .filter(
                     CodeChunk.repository_id == repository.id,
@@ -222,14 +249,27 @@ class CodeIndexingService:
             existing_files_map: dict[str, dict[str, Any]] = {}
             for chunk in existing_chunks:
                 fp = chunk.file_path
+                chunk_ok = bool(chunk.has_embedding) and self.embedding_service.is_compatible_metadata(
+                    stored_provider=chunk.embedding_provider,
+                    stored_model=chunk.embedding_model,
+                    stored_dim=chunk.embedding_dim,
+                    stored_version=chunk.embedding_version,
+                )
                 if fp not in existing_files_map:
                     existing_files_map[fp] = {
                         "commit_sha": chunk.commit_sha,
                         "file_hash": chunk.file_hash,
                         "embedding_dim": chunk.embedding_dim,
                         "embedding_provider": chunk.embedding_provider,
+                        "embedding_model": chunk.embedding_model,
+                        "embedding_version": chunk.embedding_version,
+                        "all_compatible": chunk_ok,
                         "chunk_count": 0,
                     }
+                else:
+                    existing_files_map[fp]["all_compatible"] = (
+                        existing_files_map[fp]["all_compatible"] and chunk_ok
+                    )
                 existing_files_map[fp]["chunk_count"] += 1
 
             # 3. Detect and prune deleted files
@@ -242,6 +282,12 @@ class CodeIndexingService:
                     CodeChunk.source_type == "code",
                     CodeChunk.file_path.in_(deleted_paths),
                 ).delete(synchronize_session=False)
+                enqueue_file_deletes(
+                    db,
+                    repository_id=repository.id,
+                    repo_generation=repo_generation,
+                    file_paths=sorted(deleted_paths),
+                )
                 db.commit()
                 stats["files_deleted"] = len(deleted_paths)
 
@@ -253,13 +299,12 @@ class CodeIndexingService:
                 blob_sha = file_entry.get("sha")
                 prev_record = existing_files_map.get(path)
 
-                # Check if file is completely UNCHANGED by blob SHA and embedding config
+                # Check if file is completely UNCHANGED by blob SHA and embedding compatibility
                 if (
                     prev_record is not None
                     and blob_sha
                     and prev_record.get("commit_sha") == blob_sha
-                    and prev_record.get("embedding_dim") == active_dim
-                    and prev_record.get("embedding_provider") == active_provider
+                    and prev_record.get("all_compatible") is True
                 ):
                     stats["files_unchanged"] += 1
                     stats["chunks_reused"] += prev_record["chunk_count"]
@@ -274,12 +319,11 @@ class CodeIndexingService:
 
                     content_hash = self.compute_content_hash(content)
 
-                    # Check if file is UNCHANGED by content hash
+                    # Check if file is UNCHANGED by content hash and embedding compatibility
                     if (
                         prev_record is not None
                         and prev_record.get("file_hash") == content_hash
-                        and prev_record.get("embedding_dim") == active_dim
-                        and prev_record.get("embedding_provider") == active_provider
+                        and prev_record.get("all_compatible") is True
                     ):
                         stats["files_unchanged"] += 1
                         stats["chunks_reused"] += prev_record["chunk_count"]
@@ -299,23 +343,30 @@ class CodeIndexingService:
                     new_chunks: list[CodeChunk] = []
 
                     for chunk in chunks:
-                        # Check for existing compatible chunk embedding to reuse
-                        existing_matching_chunk = (
-                            db.query(CodeChunk)
-                            .filter(
-                                CodeChunk.repository_id == repository.id,
-                                CodeChunk.chunk_hash == chunk.chunk_hash,
-                                CodeChunk.embedding.isnot(None),
-                                CodeChunk.embedding_dim == active_dim,
-                            )
-                            .first()
+                        # Check for existing compatible chunk embedding to reuse (strictly validated)
+                        candidate_query = db.query(CodeChunk).filter(
+                            CodeChunk.repository_id == repository.id,
+                            CodeChunk.chunk_hash == chunk.chunk_hash,
+                            CodeChunk.embedding.isnot(None),
+                            CodeChunk.embedding_provider == active_provider,
+                        )
+                        if active_dim is not None:
+                            candidate_query = candidate_query.filter(CodeChunk.embedding_dim == active_dim)
+                        candidate_matches = candidate_query.limit(10).all()
+
+                        existing_matching_chunk = next(
+                            (cand for cand in candidate_matches if self.embedding_service.is_compatible_chunk(cand)),
+                            None,
                         )
 
                         if existing_matching_chunk and existing_matching_chunk.embedding:
                             emb = existing_matching_chunk.embedding
+                            emb_meta = self.embedding_service.expected_metadata()
+                            emb_meta["dim"] = len(emb)
                             stats["embeddings_reused"] += 1
                         else:
                             emb = await self.embedding_service.get_embedding(chunk.content)
+                            emb_meta = self.embedding_service.resolve_embedding_metadata(emb)
                             stats["embeddings_created"] += 1
 
                         new_chunk = CodeChunk(
@@ -336,12 +387,14 @@ class CodeIndexingService:
                                 "size": len(chunk.content),
                                 "file_hash": content_hash,
                                 "dimension": len(emb),
+                                "embedding_representation": emb_meta["representation"],
+                                "embedding_version": emb_meta["version"],
                             },
                             file_hash=content_hash,
-                            embedding_provider=active_provider,
-                            embedding_model=active_model,
+                            embedding_provider=emb_meta["provider"],
+                            embedding_model=emb_meta["model"],
                             embedding_dim=len(emb),
-                            embedding_version="1.0",
+                            embedding_version=emb_meta["version"],
                             indexed_at=datetime.now(timezone.utc),
                         )
                         new_chunks.append(new_chunk)
@@ -361,6 +414,12 @@ class CodeIndexingService:
                             stats["files_indexed_new"] += 1
 
                         db.add_all(new_chunks)
+                        enqueue_file_upsert(
+                            db,
+                            repository_id=repository.id,
+                            repo_generation=repo_generation,
+                            file_path=path,
+                        )
 
                     db.commit()
                     stats["chunks_created"] += len(new_chunks)
@@ -400,6 +459,9 @@ class CodeIndexingService:
 
             db.commit()
             db.refresh(status_rec)
+
+            if stats["files_deleted"] or stats["files_modified"] or stats["files_indexed_new"]:
+                schedule_outbox_drain()
 
             logger.info(
                 f"Completed incremental indexing for {repository.full_name}: "

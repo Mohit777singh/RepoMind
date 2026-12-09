@@ -36,6 +36,19 @@ class IssueAnalysis(Base):
         default=dict,
     )
     
+    # LLM Provider Telemetry & Traceability
+    trace_id = Column(String(64), nullable=True, index=True)
+    llm_provider = Column(String(50), nullable=True)
+    llm_model = Column(String(100), nullable=True)
+    provider_failover = Column(Boolean, default=False, nullable=False)
+    fallback_used = Column(Boolean, default=False, nullable=False)
+    execution_status = Column(String(50), nullable=True, default="ai_generated")
+    provider_info = Column(
+        JSON().with_variant(JSONB, "postgresql"),
+        nullable=True,
+        default=dict,
+    )
+    
     # Debugging & Diagnosis fields
     root_cause_hypothesis = Column(Text, nullable=True)
     error_type = Column(String(100), nullable=True)

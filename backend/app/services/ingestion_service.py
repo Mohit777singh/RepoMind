@@ -98,15 +98,16 @@ class IngestionService:
             raw_issues = await self.github_client.get_issues(owner, repo, per_page=100)
             raw_prs = await self.github_client.get_pull_requests(owner, repo, per_page=100)
 
-            # Upsert issues
+            # Upsert issues in batches so they are immediately accessible in the DB
             ingested_count = 0
+            batch_size = 100
             existing_issues = {
                 issue.github_issue_id: issue
                 for issue in db.query(Issue)
                 .filter(Issue.repository_id == repository.id)
                 .all()
             }
-            for item in raw_issues:
+            for idx, item in enumerate(raw_issues, 1):
                 github_issue_id = item["id"]
                 existing_issue = existing_issues.get(github_issue_id)
 
@@ -156,6 +157,15 @@ class IngestionService:
                     db.add(new_issue)
                     existing_issues[github_issue_id] = new_issue
                 ingested_count += 1
+
+                # Commit batch to DB and update job progress counter in real-time
+                if idx % batch_size == 0:
+                    job.total_issues_ingested = ingested_count
+                    db.commit()
+
+            # Final commit for remaining issues in batch
+            job.total_issues_ingested = ingested_count
+            db.commit()
 
             existing_prs = {
                 pr.github_pr_id: pr
@@ -219,7 +229,7 @@ class IngestionService:
                     )
                     db.add(new_pr)
                     existing_prs[github_pr_id] = new_pr
-            db.flush()
+            db.commit()
 
             # Pre-enrich up to 3 most recent PRs with commits and file diffs
             recent_prs = (
@@ -235,7 +245,15 @@ class IngestionService:
                 except Exception as diff_err:
                     logger.warning(f"Could not pre-enrich PR #{pr_obj.pr_number} with diffs: {diff_err}")
 
-            # Index repository issues and PRs for RAG
+            # Mark ingestion job as completed immediately so the dashboard and explorer update
+            job.status = "completed"
+            job.total_issues_ingested = ingested_count
+            job.completed_at = datetime.now(timezone.utc)
+            repository.last_synced_at = job.completed_at
+            db.commit()
+            logger.info(f"Ingestion job {job_id} completed successfully with {ingested_count} issues.")
+
+            # Background step: Index repository issues and PRs for RAG
             try:
                 from app.services.rag_service import RAGService
                 rag_service = RAGService()
@@ -243,13 +261,12 @@ class IngestionService:
             except Exception as rag_err:
                 logger.warning(f"RAG indexing skipped/failed for {repository.full_name}: {rag_err}")
 
-            # Update job record to completed
-            job.status = "completed"
-            job.total_issues_ingested = ingested_count
-            job.completed_at = datetime.now(timezone.utc)
-            repository.last_synced_at = job.completed_at
-            db.commit()
-            logger.info(f"Ingestion job {job_id} completed successfully with {ingested_count} issues.")
+            # Optional non-blocking Architecture Intelligence snapshot refresh
+            try:
+                from app.services.architecture.snapshot_service import refresh_after_sync_if_enabled
+                await refresh_after_sync_if_enabled(db, repository, github_token=settings.GITHUB_TOKEN)
+            except Exception as arch_err:
+                logger.warning(f"Architecture snapshot refresh skipped/failed for {repository.full_name}: {arch_err}")
 
         except (GitHubNotFoundError, GitHubRateLimitError, GitHubAPIError) as e:
             db.rollback()

@@ -1,11 +1,22 @@
 import {
   AIExplanationResponse,
+  ArchitectureChange,
+  ArchitectureChangeExplanation,
+  ArchitectureDiagram,
+  ArchitectureEdge,
+  ArchitectureNode,
+  ArchitectureSnapshot,
   AuthResponse,
   ChatMessage,
   CodeIndexStatus,
+  ComponentDependencies,
+  ComponentDetail,
+  ComponentSource,
   ConversationDetail,
   ConversationListResponse,
   ConversationSummary,
+  DiagramConversation,
+  DiagramType,
   GlobalSearchResponse,
   IngestAcceptedResponse,
   IngestionJob,
@@ -378,5 +389,194 @@ export async function apiDeleteConversation(
 ): Promise<{ success: boolean; id: number }> {
   return request<{ success: boolean; id: number }>(`/conversations/${conversationId}`, {
     method: "DELETE",
+  });
+}
+
+// Phase 3: Repository Architecture Intelligence
+export async function apiGetArchitectureStatus(): Promise<{
+  enabled: boolean;
+  max_files: number;
+  max_nodes_per_diagram: number;
+}> {
+  return request("/architecture/status");
+}
+
+export async function apiAnalyzeArchitecture(
+  repoId: number,
+  options?: { force_refresh?: boolean; generate_diagrams?: boolean; max_files?: number }
+): Promise<ArchitectureSnapshot> {
+  return request<ArchitectureSnapshot>(`/architecture/repositories/${repoId}/analyze`, {
+    method: "POST",
+    body: JSON.stringify(options || {}),
+  });
+}
+
+export async function apiListArchitectureSnapshots(repoId: number): Promise<ArchitectureSnapshot[]> {
+  return request<ArchitectureSnapshot[]>(`/architecture/repositories/${repoId}/snapshots`);
+}
+
+export async function apiGetSnapshotGraph(
+  repoId: number,
+  snapshotId: number
+): Promise<{
+  snapshot: ArchitectureSnapshot;
+  nodes: ArchitectureNode[];
+  edges: ArchitectureEdge[];
+}> {
+  return request(`/architecture/repositories/${repoId}/snapshots/${snapshotId}/graph`);
+}
+
+export async function apiListArchitectureDiagrams(
+  repoId: number,
+  snapshotId?: number
+): Promise<ArchitectureDiagram[]> {
+  const qs = snapshotId ? `?snapshot_id=${snapshotId}` : "";
+  return request<ArchitectureDiagram[]>(`/architecture/repositories/${repoId}/diagrams${qs}`);
+}
+
+export async function apiGenerateCustomDiagram(
+  repoId: number,
+  payload: {
+    diagram_type: DiagramType;
+    prompt: string;
+    scope_type: "entire_repository" | "module" | "files" | "api_layer" | "database_layer";
+    selected_modules?: string[];
+    selected_files?: string[];
+    provider_mode?: "auto" | "gemini" | "ollama";
+  },
+  snapshotId?: number
+): Promise<ArchitectureDiagram> {
+  const qs = snapshotId ? `?snapshot_id=${snapshotId}` : "";
+  return request<ArchitectureDiagram>(`/architecture/repositories/${repoId}/diagrams/custom${qs}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiUpdateDiagram(
+  repoId: number,
+  diagramId: number,
+  payload: { title?: string; mermaid_code: string }
+): Promise<ArchitectureDiagram> {
+  return request<ArchitectureDiagram>(`/architecture/repositories/${repoId}/diagrams/${diagramId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiDeleteDiagram(repoId: number, diagramId: number): Promise<void> {
+  return request<void>(`/architecture/repositories/${repoId}/diagrams/${diagramId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function apiGetComponentDetail(
+  repoId: number,
+  nodeId: string,
+  snapshotId?: number
+): Promise<ComponentDetail> {
+  const params = new URLSearchParams({ node_id: nodeId });
+  if (snapshotId) params.set("snapshot_id", String(snapshotId));
+  return request<ComponentDetail>(`/architecture/repositories/${repoId}/components/detail?${params.toString()}`);
+}
+
+export async function apiGetComponentDependencies(
+  repoId: number,
+  nodeId: string,
+  depth: number = 1,
+  snapshotId?: number
+): Promise<ComponentDependencies> {
+  const params = new URLSearchParams({ node_id: nodeId, depth: String(depth) });
+  if (snapshotId) params.set("snapshot_id", String(snapshotId));
+  return request<ComponentDependencies>(
+    `/architecture/repositories/${repoId}/components/dependencies?${params.toString()}`
+  );
+}
+
+export async function apiGetComponentSource(
+  repoId: number,
+  nodeId: string,
+  snapshotId?: number
+): Promise<ComponentSource> {
+  const params = new URLSearchParams({ node_id: nodeId });
+  if (snapshotId) params.set("snapshot_id", String(snapshotId));
+  return request<ComponentSource>(`/architecture/repositories/${repoId}/components/source?${params.toString()}`);
+}
+
+export async function apiGetComponentConversation(
+  repoId: number,
+  nodeId: string,
+  diagramId?: number
+): Promise<DiagramConversation | null> {
+  const params = new URLSearchParams({ node_id: nodeId });
+  if (diagramId) params.set("diagram_id", String(diagramId));
+  return request<DiagramConversation | null>(
+    `/architecture/repositories/${repoId}/components/conversation?${params.toString()}`
+  );
+}
+
+export async function apiClearComponentConversation(
+  repoId: number,
+  nodeId: string,
+  diagramId?: number
+): Promise<void> {
+  const params = new URLSearchParams({ node_id: nodeId });
+  if (diagramId) params.set("diagram_id", String(diagramId));
+  return request<void>(`/architecture/repositories/${repoId}/components/conversation?${params.toString()}`, {
+    method: "DELETE",
+  });
+}
+
+export async function apiAskComponentQuestion(
+  repoId: number,
+  nodeId: string,
+  payload: { question: string; diagram_id?: number; provider_mode?: "auto" | "gemini" | "ollama" },
+  snapshotId?: number
+): Promise<DiagramConversation> {
+  const params = new URLSearchParams({ node_id: nodeId });
+  if (snapshotId) params.set("snapshot_id", String(snapshotId));
+  return request<DiagramConversation>(
+    `/architecture/repositories/${repoId}/components/ask?${params.toString()}`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function apiListArchitectureChanges(
+  repoId: number,
+  fromSnapshotId?: number,
+  toSnapshotId?: number
+): Promise<ArchitectureChange[]> {
+  const params = new URLSearchParams();
+  if (fromSnapshotId) params.set("from_snapshot_id", String(fromSnapshotId));
+  if (toSnapshotId) params.set("to_snapshot_id", String(toSnapshotId));
+  const qs = params.toString();
+  return request<ArchitectureChange[]>(`/architecture/repositories/${repoId}/changes${qs ? `?${qs}` : ""}`);
+}
+
+export async function apiCompareSnapshots(
+  repoId: number,
+  fromSnapshotId: number,
+  toSnapshotId: number
+): Promise<ArchitectureChange[]> {
+  return request<ArchitectureChange[]>(`/architecture/repositories/${repoId}/changes/compare`, {
+    method: "POST",
+    body: JSON.stringify({ from_snapshot_id: fromSnapshotId, to_snapshot_id: toSnapshotId }),
+  });
+}
+
+export async function apiExplainArchitectureChanges(
+  repoId: number,
+  fromSnapshotId?: number,
+  toSnapshotId?: number
+): Promise<ArchitectureChangeExplanation> {
+  return request<ArchitectureChangeExplanation>(`/architecture/repositories/${repoId}/changes/explain`, {
+    method: "POST",
+    body: JSON.stringify({
+      from_snapshot_id: fromSnapshotId ?? null,
+      to_snapshot_id: toSnapshotId ?? null,
+    }),
   });
 }

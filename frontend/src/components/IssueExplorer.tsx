@@ -8,6 +8,11 @@ import {
   apiTriageAllRepoIssues,
 } from "../api";
 import { Issue, IssueAnalysis, PaginatedIssues, Repository } from "../types";
+import {
+  formatProviderSummary,
+  getArtifactProviderBadges,
+  getFallbackBadgeInfo,
+} from "../utils/providerProvenance";
 import { PullRequestExplorer } from "./PullRequestExplorer";
 import {
   AlertCircle,
@@ -272,19 +277,14 @@ export const IssueExplorer: React.FC<IssueExplorerProps> = ({
     statusFilter !== "all" || selectedLabel !== "all" || titleSearch.trim() !== "";
 
   // Real-data analytics summary computed from current issues
-  const { openPercent } = useMemo(() => {
+  const { openPercent, openCount, closedCount } = useMemo(() => {
     const total = issuesData.total || 0;
-    const items = issuesData.items || [];
-    const openInPage = items.filter((i) => i.state.toLowerCase() === "open").length;
-
-    let estOpen = openInPage;
-    if (items.length > 0 && total > items.length) {
-      const ratio = openInPage / items.length;
-      estOpen = Math.round(total * ratio);
-    }
-    const pct = total > 0 ? Math.round((estOpen / total) * 100) : 50;
-    return { openPercent: pct };
-  }, [issuesData]);
+    const open = issuesData.total_open ?? repository.stored_open_issues_count ?? 0;
+    const closed = issuesData.total_closed ?? repository.stored_closed_issues_count ?? 0;
+    const combined = open + closed;
+    const pct = combined > 0 ? Math.round((open / combined) * 100) : (total > 0 ? 50 : 0);
+    return { openPercent: pct, openCount: open, closedCount: closed };
+  }, [issuesData, repository]);
 
   const getPriorityStyle = (priority?: string) => {
     switch (priority) {
@@ -711,13 +711,21 @@ export const IssueExplorer: React.FC<IssueExplorerProps> = ({
               <strong style={{ fontSize: "0.95rem", color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
                 {issuesData.total}
               </strong>
+              <span style={{ fontSize: "0.675rem", color: "var(--text-muted)", display: "block", marginTop: "1px" }}>
+                {openCount} open · {closedCount} closed
+              </span>
             </div>
 
             <div>
               <span style={{ color: "var(--text-muted)", fontSize: "0.7rem", display: "block" }}>PRS IMPORTED</span>
               <strong style={{ fontSize: "0.95rem", color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
-                {prCount !== null ? prCount : "—"}
+                {prCount !== null ? prCount : (repository.stored_prs_count ?? "—")}
               </strong>
+              {repository.stored_open_prs_count !== undefined && repository.stored_prs_count !== undefined && repository.stored_prs_count > 0 && (
+                <span style={{ fontSize: "0.675rem", color: "var(--text-muted)", display: "block", marginTop: "1px" }}>
+                  {repository.stored_open_prs_count} open · {repository.stored_merged_prs_count ?? 0} merged
+                </span>
+              )}
             </div>
 
             <div>
@@ -1251,20 +1259,37 @@ export const IssueExplorer: React.FC<IssueExplorerProps> = ({
                   </div>
 
                   {selectedIssueItem && (
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      style={{ padding: "2px 7px", fontSize: "0.725rem" }}
-                      onClick={handleRunInlineDiagnosis}
-                      disabled={diagnosingInline || loadingInlineAnalysis}
-                      title="Run repository-grounded issue triage"
-                    >
-                      {diagnosingInline ? (
-                        <Loader2 size={12} style={{ animation: "spin 1s linear infinite" }} />
-                      ) : (
-                        <Sparkles size={12} color="#a78bfa" />
-                      )}
-                      <span>{inlineAnalysis ? "Re-diagnose" : "Diagnose"}</span>
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: "2px 7px", fontSize: "0.725rem" }}
+                        onClick={handleRunInlineDiagnosis}
+                        disabled={diagnosingInline || loadingInlineAnalysis}
+                        title="Run repository-grounded issue triage"
+                      >
+                        {diagnosingInline ? (
+                          <Loader2 size={12} style={{ animation: "spin 1s linear infinite" }} />
+                        ) : (
+                          <Sparkles size={12} color="#a78bfa" />
+                        )}
+                        <span>{inlineAnalysis ? "Re-diagnose" : "Diagnose"}</span>
+                      </button>
+
+                      <button
+                        className="btn btn-primary btn-sm"
+                        style={{
+                          padding: "2px 8px",
+                          fontSize: "0.725rem",
+                          background: "linear-gradient(135deg, #10b981, #6366f1)",
+                        }}
+                        onClick={handleRunInlineDiagnosis}
+                        disabled={diagnosingInline || loadingInlineAnalysis}
+                        title="Initiate evidence-grounded patch generation"
+                      >
+                        <Wrench size={12} color="#ffffff" />
+                        <span>Patch Solution</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -1417,22 +1442,42 @@ export const IssueExplorer: React.FC<IssueExplorerProps> = ({
                             <span>Model: <code style={{ color: "var(--text-secondary)", fontSize: "0.68rem" }}>{inlineAnalysis.model_version}</code></span>
                           )}
                           {inlineAnalysis.llm_provider && (
-                            <span>Provider: <strong style={{ color: "var(--text-primary)" }}>{inlineAnalysis.llm_provider}</strong>{inlineAnalysis.llm_model ? ` (${inlineAnalysis.llm_model})` : ''}</span>
+                            <span>Provider: <strong style={{ color: "var(--text-primary)" }}>{formatProviderSummary(inlineAnalysis)}</strong></span>
                           )}
-                          {inlineAnalysis.fallback_used && (
+                          {(() => {
+                            const fallbackBadge = getFallbackBadgeInfo(inlineAnalysis);
+                            if (!fallbackBadge) return null;
+                            return (
+                              <span
+                                className="badge"
+                                style={{
+                                  backgroundColor: "rgba(245, 158, 11, 0.12)",
+                                  color: "#fbbf24",
+                                  border: "1px solid rgba(245, 158, 11, 0.35)",
+                                  fontSize: "0.65rem",
+                                  fontWeight: 600,
+                                }}
+                                title={fallbackBadge.title}
+                              >
+                                {fallbackBadge.label}
+                              </span>
+                            );
+                          })()}
+                          {getArtifactProviderBadges(inlineAnalysis).map((item) => (
                             <span
-                              className="badge"
+                              key={item.key}
                               style={{
-                                backgroundColor: "rgba(245, 158, 11, 0.12)",
-                                color: "#fbbf24",
-                                border: "1px solid rgba(245, 158, 11, 0.35)",
                                 fontSize: "0.65rem",
-                                fontWeight: 600,
+                                color: "var(--text-secondary)",
+                                padding: "0.1rem 0.35rem",
+                                borderRadius: "4px",
+                                border: "1px solid var(--border-subtle)",
                               }}
+                              title={`${item.label} generated by ${item.provider}${item.model ? ` (${item.model})` : ""}`}
                             >
-                              External Fallback
+                              {item.label}: {item.provider}
                             </span>
-                          )}
+                          ))}
                         </div>
                       )}
 
@@ -1541,7 +1586,7 @@ export const IssueExplorer: React.FC<IssueExplorerProps> = ({
                       )}
 
                       {/* Proposed Code Solution Patch */}
-                      {inlineAnalysis.proposed_code_patch && (
+                      {inlineAnalysis.proposed_code_patch ? (
                         <div>
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.35rem", flexWrap: "wrap", gap: "0.35rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
@@ -1567,6 +1612,40 @@ export const IssueExplorer: React.FC<IssueExplorerProps> = ({
                               renderDiffLine(line, idx)
                             )}
                           </div>
+                        </div>
+                      ) : (
+                        <div
+                          className="card"
+                          style={{
+                            padding: "0.75rem",
+                            backgroundColor: "rgba(255, 255, 255, 0.02)",
+                            border: "1px dashed rgba(99, 102, 241, 0.3)",
+                            borderRadius: "var(--radius-sm)",
+                            textAlign: "center",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", marginBottom: "0.25rem" }}>
+                            <Wrench size={13} color="#a5b4fc" />
+                            <strong style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                              No Verified Patch Generated
+                            </strong>
+                          </div>
+                          <p style={{ fontSize: "0.725rem", color: "var(--text-muted)", margin: "0 0 0.5rem 0", lineHeight: 1.4 }}>
+                            {inlineAnalysis.patch_explanation || "Click below to investigate repository source code and synthesize a verified code patch."}
+                          </p>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={handleRunInlineDiagnosis}
+                            disabled={diagnosingInline || loadingInlineAnalysis}
+                            style={{
+                              fontSize: "0.725rem",
+                              padding: "3px 10px",
+                              background: "linear-gradient(135deg, #10b981, #6366f1)",
+                            }}
+                          >
+                            <Sparkles size={12} />
+                            <span>Patch Solution</span>
+                          </button>
                         </div>
                       )}
 

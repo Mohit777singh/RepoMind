@@ -244,8 +244,10 @@ async def test_10_partial_evidence_with_mixed_valid_and_invalid_citations(eviden
     assert len(val["confirmed_citations"]) == 1
     assert len(val["ungrounded_citations"]) == 3
     assert val["has_hallucinations"] is True
-    assert val["is_sufficient"] is False
-    assert rc["is_confirmed"] is False
+    # Phase 2.5.14 Amendment 3: remaining valid citation supports causal assertion -> PARTIAL
+    assert val["is_sufficient"] is True
+    assert val["grounding_status"] == "PARTIAL"
+    assert rc["is_confirmed"] is True
 
     reasons = [u["rejection_reason"] for u in val["ungrounded_citations"]]
     assert "lines_outside_retrieved_chunk" in reasons

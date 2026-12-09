@@ -7,3 +7,10 @@ __pycache__
 htmlcov
 .env
 *.log
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+.venv
+venv

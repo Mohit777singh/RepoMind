@@ -8,8 +8,8 @@ import {
   apiSendMessage,
 } from "../api";
 import {
+  ChatCodeCitation,
   ChatMessage,
-  CodeCitation,
   ConversationDetail,
   ConversationSummary,
   Repository,
@@ -510,7 +510,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
                   <span>Cross-repository knowledge</span>
                 )}
                 <span>•</span>
-                <span>Ollama Llama 3.2 • RAG Grounded</span>
+                <span>Gemini Primary / Ollama Fallback • RAG Grounded</span>
               </div>
             </div>
           </div>
@@ -593,9 +593,66 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
             <>
               {activeConversation.messages.map((msg) => {
                 const isUser = msg.role === "user";
-                const citations: CodeCitation[] = msg.message_metadata?.citations || [];
-                const evidenceSufficient = msg.message_metadata?.evidence_sufficient;
-                const isServiceError = Boolean(msg.message_metadata?.is_error);
+                const meta = msg.message_metadata;
+                const citations: ChatCodeCitation[] = meta?.citations || [];
+                const evidenceSufficient = meta?.evidence_sufficient;
+                const isServiceError = Boolean(meta?.is_error);
+                const responseMode =
+                  meta?.response_mode ||
+                  (isServiceError
+                    ? citations.length > 0
+                      ? "retrieval_only"
+                      : "provider_unavailable"
+                    : evidenceSufficient
+                    ? "ai_answer"
+                    : "insufficient_evidence");
+                const missingAspects = meta?.missing_aspects || [];
+                const contradictions = meta?.contradictions || [];
+
+                const modeBadgeConfig: Record<
+                  string,
+                  { label: string; color: string; bg: string; border: string }
+                > = {
+                  ai_answer: {
+                    label: meta?.provider_used
+                      ? `AI Grounded Answer (${meta.provider_used})`
+                      : "AI Grounded Answer",
+                    color: "var(--success-color)",
+                    bg: "rgba(16, 185, 129, 0.08)",
+                    border: "rgba(16, 185, 129, 0.35)",
+                  },
+                  partial_answer: {
+                    label: "Partial Evidence Answer",
+                    color: "#f59e0b",
+                    bg: "rgba(245, 158, 11, 0.1)",
+                    border: "rgba(245, 158, 11, 0.4)",
+                  },
+                  contradictory_evidence: {
+                    label: "Contradictory Evidence Detected",
+                    color: "#f59e0b",
+                    bg: "rgba(245, 158, 11, 0.1)",
+                    border: "rgba(245, 158, 11, 0.4)",
+                  },
+                  retrieval_only: {
+                    label: "Retrieval-Only Fallback (AI Unavailable)",
+                    color: "#f59e0b",
+                    bg: "rgba(245, 158, 11, 0.1)",
+                    border: "rgba(245, 158, 11, 0.4)",
+                  },
+                  insufficient_evidence: {
+                    label: "Insufficient Code Evidence",
+                    color: "var(--text-muted)",
+                    bg: "rgba(148, 163, 184, 0.1)",
+                    border: "var(--border-color)",
+                  },
+                  provider_unavailable: {
+                    label: "Provider Unavailable",
+                    color: "var(--error-color)",
+                    bg: "rgba(239, 68, 68, 0.08)",
+                    border: "rgba(239, 68, 68, 0.4)",
+                  },
+                };
+                const badge = !isUser ? modeBadgeConfig[responseMode] || modeBadgeConfig.ai_answer : null;
 
                 return (
                   <div
@@ -639,29 +696,58 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
                         style={{
                           backgroundColor: isUser
                             ? "var(--accent-primary)"
-                            : isServiceError
+                            : responseMode === "provider_unavailable"
                             ? "rgba(239, 68, 68, 0.08)"
+                            : responseMode === "retrieval_only" || responseMode === "contradictory_evidence" || responseMode === "partial_answer"
+                            ? "rgba(245, 158, 11, 0.05)"
                             : "var(--bg-secondary)",
                           color: isUser ? "#ffffff" : "var(--text-primary)",
                           padding: "0.75rem 1rem",
                           borderRadius: "var(--radius-sm)",
                           border: isUser
                             ? "none"
-                            : isServiceError
-                            ? "1px solid rgba(239, 68, 68, 0.4)"
+                            : badge && responseMode !== "ai_answer"
+                            ? `1px solid ${badge.border}`
                             : "1px solid var(--border-color)",
                           boxShadow: "var(--shadow-sm)",
                           fontSize: "0.875rem",
                           lineHeight: 1.6,
                         }}
                       >
-                        {!isUser && isServiceError && (
-                          <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "var(--error-color)", fontSize: "0.725rem", fontWeight: 700, marginBottom: "0.45rem", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                            <AlertCircle size={13} />
-                            <span>Service Notice</span>
+                        {!isUser && badge && responseMode !== "ai_answer" && (
+                          <div
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              color: badge.color,
+                              backgroundColor: badge.bg,
+                              border: `1px solid ${badge.border}`,
+                              padding: "2px 8px",
+                              borderRadius: "4px",
+                              fontSize: "0.7rem",
+                              fontWeight: 700,
+                              marginBottom: "0.5rem",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.04em",
+                            }}
+                          >
+                            <AlertCircle size={12} />
+                            <span>{badge.label}</span>
                           </div>
                         )}
                         <p style={{ margin: 0, whiteSpace: "pre-line" }}>{msg.content}</p>
+
+                        {!isUser && missingAspects.length > 0 && responseMode !== "insufficient_evidence" && (
+                          <div style={{ marginTop: "0.55rem", fontSize: "0.75rem", color: "#f59e0b" }}>
+                            Missing / unverified aspects: {missingAspects.map((a) => a.replace(/_/g, " ")).join(", ")}
+                          </div>
+                        )}
+                        {!isUser && contradictions.length > 0 && (
+                          <div style={{ marginTop: "0.45rem", fontSize: "0.75rem", color: "#f59e0b" }}>
+                            {contradictions.join(" ")}
+                          </div>
+                        )}
 
                         {/* Verified Code Citations (Assistant Only) */}
                         {!isUser && citations.length > 0 && (
@@ -669,11 +755,18 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
                               <span style={{ fontSize: "0.725rem", fontWeight: 700, letterSpacing: "0.05em", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "4px" }}>
                                 <Code2 size={12} />
-                                VERIFIED CODE CITATIONS ({citations.length})
+                                {responseMode === "retrieval_only"
+                                  ? `RETRIEVED CODE REFERENCES (${citations.length})`
+                                  : `VERIFIED CODE CITATIONS (${citations.length})`}
                               </span>
-                              {evidenceSufficient && (
+                              {responseMode === "ai_answer" && evidenceSufficient && (
                                 <span style={{ fontSize: "0.7rem", color: "var(--success-color)", display: "inline-flex", alignItems: "center", gap: "3px" }}>
                                   <CheckCircle2 size={11} /> Grounded
+                                </span>
+                              )}
+                              {responseMode === "partial_answer" && (
+                                <span style={{ fontSize: "0.7rem", color: "#f59e0b", display: "inline-flex", alignItems: "center", gap: "3px" }}>
+                                  <AlertCircle size={11} /> Partial Coverage
                                 </span>
                               )}
                             </div>

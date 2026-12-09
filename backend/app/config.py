@@ -1,7 +1,10 @@
+import os
 import secrets
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -21,16 +24,16 @@ class Settings(BaseSettings):
         "http://127.0.0.1:8000",
     ]
 
-    # LLM Providers (Ollama Primary + Gemini Fallback)
-    LLM_PRIMARY_PROVIDER: str = "ollama"
-    LLM_FALLBACK_PROVIDER: str = "gemini"
+    # LLM Providers (Google Gemini Primary + Local Ollama Fallback)
+    LLM_PRIMARY_PROVIDER: str = "gemini"
+    LLM_FALLBACK_PROVIDER: str = "ollama"
     LLM_EXTERNAL_FALLBACK_ENABLED: bool = True
 
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.2"
 
     GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     # Embeddings & Vector Storage
     EMBEDDING_PROVIDER: str = "local"  # "local", "hybrid", "ollama", "gemini"
@@ -48,6 +51,36 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_SECONDS: int = 180
     LLM_MAX_RETRIES: int = 1
 
+    # Optional Qdrant Vector Store & MiniLM Semantic Embeddings (disabled by default)
+    QDRANT_ENABLED: bool = False
+    QDRANT_URL: str = "http://localhost:6333"
+    QDRANT_GRPC_PORT: int = 6334
+    QDRANT_PREFER_GRPC: bool = True
+    QDRANT_API_KEY: str | None = Field(default=None, repr=False)
+    QDRANT_HTTPS: bool | None = None
+    QDRANT_VERIFY_TLS: bool = True
+    QDRANT_CA_CERT_PATH: str | None = None
+    QDRANT_COLLECTION: str = "repomind_chunks_minilm_384d_v3"
+    QDRANT_COLLECTION_VERSION: str = "minilm-384d-v3"
+    QDRANT_VECTOR_SIZE: int = 384
+    QDRANT_TIMEOUT_SECONDS: float = 2.0
+    QDRANT_RETRIEVAL_MODE: Literal["disabled", "shadow", "vector_only"] = "shadow"
+    QDRANT_SHADOW_TIMEOUT_SECONDS: float = 2.5
+    QDRANT_SEARCH_PREFETCH_K: int = 150
+    QDRANT_CIRCUIT_BREAKER_THRESHOLD: int = 3
+    QDRANT_CIRCUIT_BREAKER_COOLDOWN_SECONDS: float = 30.0
+    MINILM_MODEL_NAME: str = "sentence-transformers/all-MiniLM-L6-v2"
+    MINILM_WINDOW_MAX_TOKENS: int = 256
+    MINILM_WINDOW_OVERLAP_TOKENS: int = 48
+    FASTEMBED_CACHE_PATH: str | None = None
+    VECTOR_SYNC_ENABLED: bool = True
+    VECTOR_OUTBOX_MAX_PENDING: int = 2000
+    VECTOR_OUTBOX_MAX_GLOBAL_PENDING: int = 50000
+    VECTOR_PASS3_ENABLED: bool = True
+    VECTOR_PASS3_SWEEP_INTERVAL_SECONDS: float = 900.0
+    VECTOR_PASS3_RETRY_COOLDOWN_SECONDS: float = 60.0
+    VECTOR_PASS3_LEASE_TTL_SECONDS: float = 300.0
+
     # Legacy & Optional settings preserved for backwards compatibility
     OPENAI_API_KEY: str | None = None
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
@@ -57,11 +90,75 @@ class Settings(BaseSettings):
     CODE_CHUNK_SIZE_LINES: int = 60
     CODE_CHUNK_OVERLAP_LINES: int = 10
 
+    # Repository Architecture Intelligence (isolated feature flag)
+    ARCHITECTURE_INTELLIGENCE_ENABLED: bool = True
+    ARCHITECTURE_MAX_FILES: int = 180
+    ARCHITECTURE_MAX_NODES_PER_DIAGRAM: int = 45
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _validate_window_settings(self) -> "Settings":
+        if self.MINILM_WINDOW_MAX_TOKENS < 32 or self.MINILM_WINDOW_MAX_TOKENS > 256:
+            raise ValueError(
+                f"MINILM_WINDOW_MAX_TOKENS must be in [32, 256]; got {self.MINILM_WINDOW_MAX_TOKENS}"
+            )
+        if self.MINILM_WINDOW_OVERLAP_TOKENS < 0 or self.MINILM_WINDOW_OVERLAP_TOKENS >= self.MINILM_WINDOW_MAX_TOKENS - 16:
+            raise ValueError(
+                "MINILM_WINDOW_OVERLAP_TOKENS must be >= 0 and < MINILM_WINDOW_MAX_TOKENS - 16; "
+                f"got overlap={self.MINILM_WINDOW_OVERLAP_TOKENS}, max={self.MINILM_WINDOW_MAX_TOKENS}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_qdrant_transport_security(self) -> "Settings":
+        raw_url = (self.QDRANT_URL or "").strip()
+        if not raw_url:
+            raise ValueError("QDRANT_URL must be non-empty")
+
+        parsed = urlsplit(raw_url)
+        scheme = (parsed.scheme or "").lower()
+        if scheme not in {"http", "https"}:
+            raise ValueError(f"QDRANT_URL must use http or https scheme; got {scheme!r}")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("QDRANT_URL must not contain embedded userinfo credentials")
+
+        if self.QDRANT_HTTPS is True and scheme == "http":
+            raise ValueError("QDRANT_HTTPS=True conflicts with http:// QDRANT_URL")
+        if self.QDRANT_HTTPS is False and scheme == "https":
+            raise ValueError("QDRANT_HTTPS=False conflicts with https:// QDRANT_URL")
+
+        is_https = (scheme == "https") or (self.QDRANT_HTTPS is True)
+        hostname = (parsed.hostname or "").lower()
+        is_loopback = hostname in {"localhost", "127.0.0.1", "::1"}
+        is_private_compose_dns = hostname in {"qdrant", "repomind-qdrant"}
+        has_api_key = bool(isinstance(self.QDRANT_API_KEY, str) and self.QDRANT_API_KEY.strip())
+
+        if has_api_key and not is_https and not is_loopback:
+            raise ValueError("QDRANT_API_KEY requires HTTPS for non-loopback QDRANT_URL")
+
+        if self.QDRANT_ENABLED and not (is_loopback or is_private_compose_dns):
+            if not is_https:
+                raise ValueError("Non-local Qdrant connections require HTTPS when QDRANT_ENABLED=True")
+            if not has_api_key:
+                raise ValueError("Non-local Qdrant connections require QDRANT_API_KEY when QDRANT_ENABLED=True")
+
+        if self.QDRANT_ENABLED and self.QDRANT_CA_CERT_PATH:
+            ca_path = self.QDRANT_CA_CERT_PATH.strip()
+            if not os.path.isfile(ca_path):
+                raise ValueError(f"QDRANT_CA_CERT_PATH does not point to an existing file: {ca_path!r}")
+
+        return self
+
+    @property
+    def effective_qdrant_retrieval_mode(self) -> Literal["disabled", "shadow", "vector_only"]:
+        if not self.QDRANT_ENABLED:
+            return "disabled"
+        return self.QDRANT_RETRIEVAL_MODE
 
 
 settings = Settings()

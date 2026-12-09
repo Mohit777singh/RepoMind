@@ -8,6 +8,7 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -18,8 +19,8 @@ interface SidebarProps {
   onToggle: () => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
-  currentView: "repositories" | "issues" | "pulls" | "chat";
-  onNavigate: (view: "repositories" | "issues" | "pulls" | "chat") => void;
+  currentView: "repositories" | "issues" | "pulls" | "chat" | "architecture";
+  onNavigate: (view: "repositories" | "issues" | "pulls" | "chat" | "architecture") => void;
   selectedRepo: Repository | null;
   onSelectRepo: (repo: Repository | null) => void;
   repositories: Repository[];
@@ -143,7 +144,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Issues & Triage */}
             <button
               className={`sidebar-nav-item ${
-                currentView === "issues" || (selectedRepo && currentView !== "pulls" && currentView !== "chat") ? "active" : ""
+                currentView === "issues" ||
+                (selectedRepo && currentView !== "pulls" && currentView !== "chat" && currentView !== "architecture")
+                  ? "active"
+                  : ""
               }`}
               onClick={() => {
                 if (selectedRepo) {
@@ -164,7 +168,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="sidebar-item-label">Issues & Triage</span>
                   {selectedRepo && (
                     <span className="sidebar-badge" style={{ backgroundColor: "rgba(99, 102, 241, 0.2)", color: "#a5b4fc" }}>
-                      {selectedRepo.stored_issues_count ?? selectedRepo.open_issues_count}
+                      {(selectedRepo.stored_issues_count !== undefined
+                        ? selectedRepo.stored_issues_count
+                        : selectedRepo.open_issues_count).toLocaleString()}
                     </span>
                   )}
                 </>
@@ -188,7 +194,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title="Pull Requests & Diffs"
             >
               <GitPullRequest size={16} style={{ flexShrink: 0 }} />
-              {isOpen && <span className="sidebar-item-label">Pull Requests</span>}
+              {isOpen && (
+                <>
+                  <span className="sidebar-item-label">Pull Requests</span>
+                  {selectedRepo && selectedRepo.stored_prs_count !== undefined && (
+                    <span className="sidebar-badge" style={{ backgroundColor: "rgba(139, 92, 246, 0.2)", color: "#c4b5fd" }}>
+                      {selectedRepo.stored_prs_count.toLocaleString()}
+                    </span>
+                  )}
+                </>
+              )}
+            </button>
+
+            {/* Architecture Intelligence */}
+            <button
+              className={`sidebar-nav-item ${currentView === "architecture" ? "active" : ""}`}
+              onClick={() => {
+                if (selectedRepo) {
+                  onNavigate("architecture");
+                } else if (repositories.length > 0) {
+                  onSelectRepo(repositories[0]);
+                  onNavigate("architecture");
+                } else {
+                  onNavigate("repositories");
+                }
+                onCloseMobile();
+              }}
+              title="Architecture & Diagrams"
+            >
+              <Network size={16} style={{ flexShrink: 0 }} />
+              {isOpen && <span className="sidebar-item-label">Architecture</span>}
             </button>
           </div>
         </div>

@@ -22,6 +22,16 @@ class IssueAnalysisResponse(BaseModel):
     model_version: str
     triage_source: str | None = Field(default="ai_langgraph")
     field_provenance: dict[str, str] = Field(default_factory=dict)
+    
+    # LLM Provider Telemetry & Traceability
+    trace_id: str | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    provider_failover: bool = False
+    fallback_used: bool = False
+    execution_status: str | None = None
+    provider_info: dict[str, Any] = Field(default_factory=dict)
+
     root_cause_hypothesis: str | None = None
     error_type: str | None = None
     stack_trace_detected: bool = False
@@ -87,7 +97,20 @@ class IssueAnalysisResponse(BaseModel):
             return []
         return v if isinstance(v, list) else [v]
 
-    @field_validator("stack_trace_detected", "reproduction_steps_detected", mode="before")
+    @field_validator("provider_info", mode="before")
+    @classmethod
+    def validate_provider_info(cls, v: Any) -> dict[str, Any]:
+        if v is None:
+            return {}
+        return v if isinstance(v, dict) else {}
+
+    @field_validator(
+        "stack_trace_detected",
+        "reproduction_steps_detected",
+        "provider_failover",
+        "fallback_used",
+        mode="before",
+    )
     @classmethod
     def validate_bool_fields(cls, v: Any) -> bool:
         if v is None:

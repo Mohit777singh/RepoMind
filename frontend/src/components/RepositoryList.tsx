@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { apiGetRepoIndexStatus, apiIndexRepoCode } from "../api";
+import { apiIndexRepoCode } from "../api";
 import { CodeIndexStatus, Repository } from "../types";
 import {
   ArrowRight,
@@ -73,17 +73,23 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
   const [onboardingInput, setOnboardingInput] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
 
-  // Poll or load code indexing status for all loaded repositories
+  // Initialize code indexing status directly from repository response (avoids N+1 sequential requests)
   useEffect(() => {
     if (repositories.length === 0) return;
-    repositories.forEach(async (repo) => {
-      try {
-        const st = await apiGetRepoIndexStatus(repo.id);
-        setIndexStatuses((prev) => ({ ...prev, [repo.id]: st }));
-      } catch {
-        // Not yet indexed
+    const initialMap: Record<number, CodeIndexStatus> = {};
+    repositories.forEach((repo) => {
+      if (repo.indexing_status) {
+        initialMap[repo.id] = {
+          repository_id: repo.id,
+          status: repo.indexing_status,
+          total_files: 0,
+          indexed_chunks: repo.indexed_chunks || 0,
+          last_indexed_at: repo.last_synced_at,
+          error_message: null,
+        };
       }
     });
+    setIndexStatuses((prev) => ({ ...initialMap, ...prev }));
   }, [repositories]);
 
   const handleIndexCode = async (repo: Repository, e: React.MouseEvent) => {
@@ -757,9 +763,31 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                         <span
                           className="badge badge-open"
                           style={{ padding: "1px 6px", fontSize: "0.7rem", fontWeight: 600 }}
+                          title={
+                            repo.stored_open_issues_count !== undefined
+                              ? `${repo.stored_open_issues_count} open, ${repo.stored_closed_issues_count} closed issues`
+                              : undefined
+                          }
                         >
-                          {repo.stored_issues_count ?? repo.open_issues_count} issues
+                          {(repo.stored_issues_count !== undefined ? repo.stored_issues_count : repo.open_issues_count).toLocaleString()} issues
                         </span>
+
+                        {repo.stored_prs_count !== undefined && repo.stored_prs_count > 0 && (
+                          <span
+                            className="badge badge-label"
+                            style={{
+                              padding: "1px 6px",
+                              fontSize: "0.7rem",
+                              fontWeight: 600,
+                              backgroundColor: "rgba(139, 92, 246, 0.15)",
+                              color: "#c4b5fd",
+                              borderColor: "rgba(139, 92, 246, 0.3)",
+                            }}
+                            title={`${repo.stored_open_prs_count ?? 0} open, ${repo.stored_merged_prs_count ?? 0} merged, ${repo.stored_closed_prs_count ?? 0} closed PRs`}
+                          >
+                            {repo.stored_prs_count.toLocaleString()} PRs
+                          </span>
+                        )}
 
                         {indexStatuses[repo.id]?.status === "ready" ? (
                           <span

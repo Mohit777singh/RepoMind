@@ -2,6 +2,11 @@ import React, { useEffect, useState } from "react";
 import { apiDiagnoseIssue, apiGetIssueAnalysis } from "../api";
 import { Issue, IssueAnalysis } from "../types";
 import {
+  formatProviderSummary,
+  getArtifactProviderBadges,
+  getFallbackBadgeInfo,
+} from "../utils/providerProvenance";
+import {
   AlertCircle,
   Calendar,
   Check,
@@ -435,26 +440,30 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                         border: "1px solid var(--border-subtle)",
                         fontSize: "0.7rem",
                       }}
-                      title={`LLM Provider: ${analysis.llm_provider}`}
+                      title={`LLM Provider: ${formatProviderSummary(analysis) || analysis.llm_provider}`}
                     >
-                      Provider: {analysis.llm_provider}{analysis.llm_model ? ` (${analysis.llm_model})` : ''}
+                      Provider: {formatProviderSummary(analysis)}
                     </span>
                   )}
-                  {analysis.fallback_used && (
-                    <span
-                      className="badge"
-                      style={{
-                        backgroundColor: "rgba(245, 158, 11, 0.12)",
-                        color: "#fbbf24",
-                        border: "1px solid rgba(245, 158, 11, 0.35)",
-                        fontSize: "0.7rem",
-                        fontWeight: 600,
-                      }}
-                      title="External model fallback was invoked"
-                    >
-                      External Fallback
-                    </span>
-                  )}
+                  {(() => {
+                    const fallbackBadge = getFallbackBadgeInfo(analysis);
+                    if (!fallbackBadge) return null;
+                    return (
+                      <span
+                        className="badge"
+                        style={{
+                          backgroundColor: "rgba(245, 158, 11, 0.12)",
+                          color: "#fbbf24",
+                          border: "1px solid rgba(245, 158, 11, 0.35)",
+                          fontSize: "0.7rem",
+                          fontWeight: 600,
+                        }}
+                        title={fallbackBadge.title}
+                      >
+                        {fallbackBadge.label}
+                      </span>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -883,25 +892,54 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                       </span>
                       {analysis.llm_provider && (
                         <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginTop: "0.2rem" }}>
-                          Provider: {analysis.llm_provider}{analysis.llm_model ? ` (${analysis.llm_model})` : ''}
+                          Provider: {formatProviderSummary(analysis)}
                         </span>
                       )}
-                      {analysis.fallback_used && (
-                        <div style={{ marginTop: "0.25rem" }}>
-                          <span
-                            className="badge"
-                            style={{
-                              backgroundColor: "rgba(245, 158, 11, 0.12)",
-                              color: "#fbbf24",
-                              border: "1px solid rgba(245, 158, 11, 0.35)",
-                              fontSize: "0.68rem",
-                              fontWeight: 600,
-                            }}
-                          >
-                            External Fallback
-                          </span>
-                        </div>
-                      )}
+                      {(() => {
+                        const fallbackBadge = getFallbackBadgeInfo(analysis);
+                        const artifactBadges = getArtifactProviderBadges(analysis);
+                        return (
+                          <>
+                            {fallbackBadge && (
+                              <div style={{ marginTop: "0.25rem" }}>
+                                <span
+                                  className="badge"
+                                  style={{
+                                    backgroundColor: "rgba(245, 158, 11, 0.12)",
+                                    color: "#fbbf24",
+                                    border: "1px solid rgba(245, 158, 11, 0.35)",
+                                    fontSize: "0.68rem",
+                                    fontWeight: 600,
+                                  }}
+                                  title={fallbackBadge.title}
+                                >
+                                  {fallbackBadge.label}
+                                </span>
+                              </div>
+                            )}
+                            {artifactBadges.length > 0 && (
+                              <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginTop: "0.35rem" }}>
+                                {artifactBadges.map((item) => (
+                                  <span
+                                    key={item.key}
+                                    style={{
+                                      fontSize: "0.68rem",
+                                      color: "var(--text-secondary)",
+                                      padding: "0.1rem 0.4rem",
+                                      borderRadius: "4px",
+                                      border: "1px solid var(--border-subtle)",
+                                      backgroundColor: "rgba(255, 255, 255, 0.03)",
+                                    }}
+                                    title={`${item.label} generated by ${item.provider}${item.model ? ` (${item.model})` : ""}`}
+                                  >
+                                    {item.label}: {item.provider}{item.isFallback ? " (fallback)" : ""}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                       {analysis.priority_rationale && (
                         <div style={{ marginTop: "0.35rem" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginBottom: "0.2rem" }}>
@@ -1220,16 +1258,22 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   className="btn btn-primary btn-sm"
                   onClick={handleRunDiagnosis}
                   disabled={loadingAnalysis}
+                  style={{
+                    background: "linear-gradient(135deg, #10b981, #6366f1)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                  }}
                 >
                   {loadingAnalysis ? (
                     <>
                       <Loader2 size={14} className="spinner" />
-                      <span>Diagnosing...</span>
+                      <span>Generating Patch...</span>
                     </>
                   ) : (
                     <>
-                      <Sparkles size={14} />
-                      <span>{analysis ? "Re-run Diagnosis" : "Run Diagnosis to Generate Fix"}</span>
+                      <Wrench size={14} />
+                      <span>{analysis?.proposed_code_patch ? "Re-generate Patch Solution" : "Generate Patch Solution"}</span>
                     </>
                   )}
                 </button>
@@ -1281,9 +1325,17 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   <p className="empty-state-desc">
                     {analysis?.patch_explanation || "Run diagnosis to inspect the issue and generate a grounded proposal."}
                   </p>
-                  <button className="btn btn-primary btn-sm" onClick={handleRunDiagnosis} disabled={loadingAnalysis} style={{ marginTop: "0.75rem" }}>
-                    <Sparkles size={14} />
-                    <span>Run Diagnosis to Generate Fix</span>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={handleRunDiagnosis}
+                    disabled={loadingAnalysis}
+                    style={{
+                      marginTop: "0.75rem",
+                      background: "linear-gradient(135deg, #10b981, #6366f1)",
+                    }}
+                  >
+                    <Wrench size={14} />
+                    <span>Generate Patch Solution</span>
                   </button>
                 </div>
               ) : (

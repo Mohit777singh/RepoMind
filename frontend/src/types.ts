@@ -27,6 +27,14 @@ export interface Repository {
   last_synced_at: string | null;
   created_at: string;
   stored_issues_count?: number;
+  stored_open_issues_count?: number;
+  stored_closed_issues_count?: number;
+  stored_prs_count?: number;
+  stored_open_prs_count?: number;
+  stored_merged_prs_count?: number;
+  stored_closed_prs_count?: number;
+  indexing_status?: string | null;
+  indexed_chunks?: number;
 }
 
 export interface IssueLabel {
@@ -50,6 +58,7 @@ export interface Issue {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  provenance?: string;
 }
 
 export interface PaginatedIssues {
@@ -58,6 +67,8 @@ export interface PaginatedIssues {
   page: number;
   per_page: number;
   total_pages: number;
+  total_open?: number;
+  total_closed?: number;
 }
 
 export interface PullRequest {
@@ -126,7 +137,40 @@ export interface IssueAnalysis {
   field_provenance?: Record<string, string>;
   llm_provider?: string;
   llm_model?: string;
+  provider_failover?: boolean;
   fallback_used?: boolean;
+  execution_status?: string | null;
+  trace_id?: string | null;
+  provider_info?: {
+    trace_id?: string | null;
+    summary?: {
+      execution_status?: string;
+      llm_provider?: string | null;
+      llm_model?: string | null;
+      providers_used?: string[];
+      provider_failover?: boolean;
+      fallback_used?: boolean;
+      artifact_providers?: Record<
+        string,
+        {
+          provider?: string | null;
+          model?: string | null;
+          provider_failover?: boolean;
+          fallback_used?: boolean;
+        } | null
+      >;
+    };
+    steps?: Record<
+      string,
+      {
+        status?: string;
+        provider?: string | null;
+        model?: string | null;
+        provider_failover?: boolean;
+        fallback_used?: boolean;
+      }
+    >;
+  } | null;
   root_cause_hypothesis: string | null;
   error_type: string | null;
   stack_trace_detected: boolean;
@@ -292,6 +336,19 @@ export interface CodeCitation {
   relevance: number;
 }
 
+export interface ChatCodeCitation {
+  id?: number | null;
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  language?: string;
+  repository_name?: string | null;
+  snippet: string;
+  relevance?: number;
+  relevance_score?: number;
+  matched_aspects?: string[];
+}
+
 export interface AIExplanationResponse {
   query: string;
   answer: string;
@@ -322,15 +379,33 @@ export interface GlobalSearchResponse {
   investigations?: SearchResultInvestigation[];
 }
 
+export type ChatResponseMode =
+  | "ai_answer"
+  | "retrieval_only"
+  | "insufficient_evidence"
+  | "provider_unavailable"
+  | "partial_answer"
+  | "contradictory_evidence";
+
 export interface ChatMessage {
   id: number;
   conversation_id: number;
   role: "user" | "assistant";
   content: string;
   message_metadata?: {
-    citations?: CodeCitation[];
+    citations?: ChatCodeCitation[];
     evidence_sufficient?: boolean;
     is_error?: boolean;
+    response_mode?: ChatResponseMode | string;
+    evidence_status?: string;
+    question_category?: string;
+    missing_aspects?: string[];
+    contradictions?: string[];
+    provider_used?: string | null;
+    model_used?: string | null;
+    provider_failover?: boolean;
+    fallback_used?: boolean;
+    unverified_references?: string[];
     repository_id?: number | null;
     repository_name?: string | null;
   } | null;
@@ -365,4 +440,212 @@ export interface ConversationListResponse {
   total: number;
   limit: number;
   offset: number;
+}
+
+// Phase 3: Repository Architecture Intelligence
+export type DiagramType =
+  | "system_architecture"
+  | "application_flowchart"
+  | "api_architecture"
+  | "sequence"
+  | "database_er"
+  | "class_diagram"
+  | "module_dependency"
+  | "data_flow"
+  | "deployment_architecture"
+  | "state_diagram";
+
+export interface ArchitectureSnapshot {
+  id: number;
+  repository_id: number;
+  version: number;
+  status: string;
+  commit_sha: string | null;
+  commit_message: string | null;
+  files_analyzed: number;
+  files_unparsed: number;
+  unparsed_files: string[];
+  languages_detected: string[];
+  coverage_summary: Record<string, any>;
+  summary: string | null;
+  error_message: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface ArchitectureNode {
+  id: number;
+  snapshot_id: number;
+  repository_id: number;
+  stable_id: string;
+  mermaid_id: string;
+  node_type: string;
+  name: string;
+  module: string | null;
+  file_path: string | null;
+  start_line: number | null;
+  end_line: number | null;
+  language: string | null;
+  description: string | null;
+  responsibility: string | null;
+  signature: string | null;
+  extraction_method: string;
+  verification_status: string;
+  confidence: number;
+  attributes: Record<string, any>;
+}
+
+export interface ArchitectureEdge {
+  id: number;
+  snapshot_id: number;
+  repository_id: number;
+  stable_id: string;
+  source_node_id: string;
+  target_node_id: string;
+  edge_type: string;
+  label: string | null;
+  file_path: string | null;
+  start_line: number | null;
+  end_line: number | null;
+  extraction_method: string;
+  verification_status: string;
+  confidence: number;
+  edge_metadata: Record<string, any>;
+}
+
+export interface ArchitectureCitation {
+  file_path: string;
+  start_line: number | null;
+  end_line: number | null;
+  extraction_method: string;
+  verification_status: string;
+  snippet?: string | null;
+  component?: string | null;
+  stable_id?: string | null;
+}
+
+export interface ArchitectureDiagram {
+  id: number;
+  repository_id: number;
+  snapshot_id: number;
+  diagram_type: DiagramType | string;
+  title: string;
+  description: string | null;
+  scope: Record<string, any>;
+  mermaid_code: string;
+  is_custom: boolean;
+  is_valid: boolean;
+  validation_status: string;
+  validation_errors: string[];
+  repair_attempts: number;
+  node_mapping: Record<string, string>;
+  citations: ArchitectureCitation[];
+  provider_info: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ComponentDetail {
+  node: ArchitectureNode;
+  incoming_edges: ArchitectureEdge[];
+  outgoing_edges: ArchitectureEdge[];
+  related_nodes: ArchitectureNode[];
+  connected_apis: ArchitectureNode[];
+  related_db_entities: ArchitectureNode[];
+  appears_in_diagrams: { id: number; title: string; diagram_type: string }[];
+  suggested_questions: string[];
+  citations: ArchitectureCitation[];
+  source_files?: string[];
+  participation_summary?: string | null;
+  database_interactions?: {
+    operation: string;
+    target_stable_id: string;
+    target_name: string;
+    verification_status: string;
+    file_path?: string | null;
+    start_line?: number | null;
+    label?: string | null;
+  }[];
+}
+
+export interface ComponentDependencies {
+  root_node_id: string;
+  depth: number;
+  nodes: ArchitectureNode[];
+  edges: ArchitectureEdge[];
+  node_ids: string[];
+  edge_ids: string[];
+  has_cycles: boolean;
+}
+
+export interface ComponentSource {
+  node_stable_id: string;
+  file_path: string;
+  language: string;
+  start_line: number;
+  end_line: number;
+  total_lines: number;
+  content: string;
+  related_symbols: {
+    stable_id: string;
+    name: string;
+    node_type: string;
+    start_line: number | null;
+    end_line: number | null;
+  }[];
+  source: string;
+}
+
+export interface ArchitectureChange {
+  id: number;
+  repository_id: number;
+  from_snapshot_id: number | null;
+  to_snapshot_id: number;
+  change_type: "added" | "removed" | "modified" | "renamed" | string;
+  category: string;
+  entity_stable_id: string;
+  entity_name: string;
+  file_path: string | null;
+  previous_file_path: string | null;
+  summary: string;
+  details: Record<string, any>;
+  created_at: string;
+}
+
+export interface ArchitectureChangeExplanation {
+  summary: string;
+  confirmed_changes: string[];
+  inferred_risks: string[];
+  unknowns: string[];
+  counts_by_type: Record<string, number>;
+  counts_by_category: Record<string, number>;
+  provider_info: Record<string, any>;
+}
+
+export interface DiagramMessage {
+  id: number;
+  conversation_id: number;
+  role: "user" | "assistant" | string;
+  content: string;
+  citations: ArchitectureCitation[];
+  message_metadata: {
+    verified_facts?: string[];
+    inferences?: string[];
+    unknowns?: string[];
+    provider_info?: Record<string, any>;
+    node_stable_id?: string;
+  };
+  created_at: string;
+}
+
+export interface DiagramConversation {
+  id: number;
+  user_id: number;
+  repository_id: number;
+  diagram_id: number | null;
+  node_stable_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: DiagramMessage[];
 }

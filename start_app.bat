@@ -17,5 +17,5 @@ echo   Frontend App: http://localhost:5173/
 echo   Backend API:  http://localhost:8000/
 echo   Swagger Docs: http://localhost:8000/docs
 echo ========================================================
-timeout /t 3 >nul
+ping 127.0.0.1 -n 4 >nul
 start http://localhost:5173/

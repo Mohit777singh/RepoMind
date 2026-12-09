@@ -12,6 +12,7 @@ import {
   getStoredUser,
 } from "./api";
 import { AddRepositoryModal } from "./components/AddRepositoryModal";
+import { ArchitectureWorkspace } from "./components/architecture/ArchitectureWorkspace";
 import { ChatExplorer } from "./components/ChatExplorer";
 import { AuthModal } from "./components/AuthModal";
 import { CommandPalette } from "./components/CommandPalette";
@@ -39,7 +40,7 @@ export const App: React.FC = () => {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [currentView, setCurrentView] = useState<"repositories" | "issues" | "pulls" | "chat">("repositories");
+  const [currentView, setCurrentView] = useState<"repositories" | "issues" | "pulls" | "chat" | "architecture">("repositories");
   const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
 
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -84,8 +85,16 @@ export const App: React.FC = () => {
       showNotification("error", "Session expired. Please log in.");
     };
 
+    const handleFocus = () => {
+      if (getAuthToken()) {
+        loadRepositories();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
     window.addEventListener("repomind_unauthorized", handleUnauthorized);
     return () => {
+      window.removeEventListener("focus", handleFocus);
       window.removeEventListener("repomind_unauthorized", handleUnauthorized);
     };
   }, []);
@@ -116,6 +125,10 @@ export const App: React.FC = () => {
     try {
       const data = await apiListRepositories();
       setRepositories(data);
+      setSelectedRepo((curr) => {
+        if (!curr) return null;
+        return data.find((r) => r.id === curr.id) || curr;
+      });
     } catch (err: any) {
       console.warn("Failed to load repositories:", err);
     } finally {
@@ -380,7 +393,7 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* View Switcher: Chat Explorer, Issue Explorer, or Repository List */}
+          {/* View Switcher: Chat Explorer, Architecture Workspace, Issue Explorer, or Repository List */}
           {currentView === "chat" ? (
             <ChatExplorer
               user={user}
@@ -391,6 +404,12 @@ export const App: React.FC = () => {
                 setAuthMode(mode);
                 setAuthModalOpen(true);
               }}
+            />
+          ) : currentView === "architecture" ? (
+            <ArchitectureWorkspace
+              repositories={repositories}
+              selectedRepo={selectedRepo}
+              onSelectRepo={(repo) => setSelectedRepo(repo)}
             />
           ) : selectedRepo ? (
             <IssueExplorer

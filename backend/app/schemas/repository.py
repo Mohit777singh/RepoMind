@@ -54,6 +54,14 @@ class RepoResponse(BaseModel):
     last_synced_at: datetime | None = None
     created_at: datetime
     stored_issues_count: int | None = None
+    stored_open_issues_count: int = 0
+    stored_closed_issues_count: int = 0
+    stored_prs_count: int = 0
+    stored_open_prs_count: int = 0
+    stored_merged_prs_count: int = 0
+    stored_closed_prs_count: int = 0
+    indexing_status: str | None = None
+    indexed_chunks: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 

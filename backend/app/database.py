@@ -1,7 +1,107 @@
 from collections.abc import Generator
+import logging
+import uuid
+from weakref import WeakKeyDictionary
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+FTS_AUTO_REBUILD_MAX_ROWS = 50_000
+
+# Tracks per-Engine FTS5 readiness determined by _ensure_code_chunks_fts / init_fts_index.
+# None/absent means not explicitly marked unavailable; False forces SQL LIKE fallback.
+_ENGINE_FTS_READY: WeakKeyDictionary = WeakKeyDictionary()
+
+
+def _resolve_engine_key(target_or_bind):
+    if target_or_bind is None:
+        return None
+    engine_obj = getattr(target_or_bind, "engine", None)
+    if engine_obj is not None:
+        return engine_obj
+    return target_or_bind
+
+
+def _set_engine_fts_ready(target_or_bind, ready: bool | None) -> None:
+    key = _resolve_engine_key(target_or_bind)
+    if key is None:
+        return
+    try:
+        if ready is None:
+            _ENGINE_FTS_READY.pop(key, None)
+        else:
+            _ENGINE_FTS_READY[key] = ready
+    except TypeError:
+        # Mock objects or non-weakrefable binds simply skip registry tracking
+        pass
+
+
+def is_engine_fts_ready(target_or_bind) -> bool | None:
+    """Returns recorded FTS5 readiness for an Engine, or None if not explicitly tracked."""
+    key = _resolve_engine_key(target_or_bind)
+    if key is None:
+        return None
+    try:
+        return _ENGINE_FTS_READY.get(key)
+    except TypeError:
+        return None
+
+_FTS_TABLE_DDL = """
+CREATE VIRTUAL TABLE IF NOT EXISTS code_chunks_fts USING fts5(
+    file_path,
+    content,
+    content='code_chunks',
+    content_rowid='id',
+    tokenize='unicode61'
+)
+""".strip()
+
+_FTS_TRIGGER_SPECS: dict[str, tuple[str, str]] = {
+    "code_chunks_fts_ai": (
+        """
+        CREATE TRIGGER code_chunks_fts_ai AFTER INSERT ON code_chunks BEGIN
+          INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
+        END
+        """.strip(),
+        """
+        CREATE TRIGGER IF NOT EXISTS code_chunks_fts_ai AFTER INSERT ON code_chunks BEGIN
+          INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
+        END;
+        """.strip(),
+    ),
+    "code_chunks_fts_ad": (
+        """
+        CREATE TRIGGER code_chunks_fts_ad AFTER DELETE ON code_chunks BEGIN
+          INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
+        END
+        """.strip(),
+        """
+        CREATE TRIGGER IF NOT EXISTS code_chunks_fts_ad AFTER DELETE ON code_chunks BEGIN
+          INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
+        END;
+        """.strip(),
+    ),
+    "code_chunks_fts_au": (
+        """
+        CREATE TRIGGER code_chunks_fts_au AFTER UPDATE ON code_chunks BEGIN
+          INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
+          INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
+        END
+        """.strip(),
+        """
+        CREATE TRIGGER IF NOT EXISTS code_chunks_fts_au AFTER UPDATE ON code_chunks BEGIN
+          INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
+          INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
+        END;
+        """.strip(),
+    ),
+}
+
+
+def _normalize_ddl_sql(sql: str | None) -> str:
+    return " ".join((sql or "").split()).lower().rstrip(";")
 
 connect_args = {}
 if settings.DATABASE_URL.startswith("sqlite"):
@@ -18,6 +118,7 @@ if settings.DATABASE_URL.startswith("sqlite"):
     def enable_sqlite_foreign_keys(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -39,10 +140,47 @@ def _ensure_issue_analysis_content_digest(conn) -> None:
             "ALTER TABLE issue_analyses ADD COLUMN triage_source VARCHAR(50) DEFAULT 'ai_langgraph'"
         ))
     if "field_provenance" not in columns:
-        json_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
+        dialect_name = getattr(getattr(conn, "dialect", None), "name", "")
+        json_type = "JSONB" if dialect_name == "postgresql" else "JSON"
         conn.execute(text(
             f"ALTER TABLE issue_analyses ADD COLUMN field_provenance {json_type}"
         ))
+    _ensure_issue_analysis_provider_columns(conn)
+
+def _ensure_issue_analysis_provider_columns(conn) -> None:
+    """Add nullable telemetry, provider, and trace_id columns to existing analysis tables once."""
+    inspector = inspect(conn)
+    if "issue_analyses" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("issue_analyses")}
+    dialect_name = getattr(getattr(conn, "dialect", None), "name", "").lower()
+    json_type = "JSONB" if dialect_name == "postgresql" else "JSON"
+    bool_type = "BOOLEAN"
+
+    if "trace_id" not in columns:
+        conn.execute(text("ALTER TABLE issue_analyses ADD COLUMN trace_id VARCHAR(64)"))
+        try:
+            conn.execute(text("CREATE INDEX ix_issue_analyses_trace_id ON issue_analyses (trace_id)"))
+        except Exception:
+            pass
+
+    if "llm_provider" not in columns:
+        conn.execute(text("ALTER TABLE issue_analyses ADD COLUMN llm_provider VARCHAR(50)"))
+
+    if "llm_model" not in columns:
+        conn.execute(text("ALTER TABLE issue_analyses ADD COLUMN llm_model VARCHAR(100)"))
+
+    if "provider_failover" not in columns:
+        conn.execute(text(f"ALTER TABLE issue_analyses ADD COLUMN provider_failover {bool_type} DEFAULT FALSE"))
+
+    if "fallback_used" not in columns:
+        conn.execute(text(f"ALTER TABLE issue_analyses ADD COLUMN fallback_used {bool_type} DEFAULT FALSE"))
+
+    if "execution_status" not in columns:
+        conn.execute(text("ALTER TABLE issue_analyses ADD COLUMN execution_status VARCHAR(50)"))
+
+    if "provider_info" not in columns:
+        conn.execute(text(f"ALTER TABLE issue_analyses ADD COLUMN provider_info {json_type}"))
 
 def _ensure_code_chunk_rag_columns(conn) -> None:
     """Add nullable RAG metadata columns to existing code_chunks table once."""
@@ -63,7 +201,8 @@ def _ensure_code_chunk_rag_columns(conn) -> None:
             "ALTER TABLE code_chunks ADD COLUMN source_url VARCHAR(500)"
         ))
     if "chunk_metadata" not in columns:
-        json_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
+        dialect_name = getattr(getattr(conn, "dialect", None), "name", "")
+        json_type = "JSONB" if dialect_name == "postgresql" else "JSON"
         conn.execute(text(
             f"ALTER TABLE code_chunks ADD COLUMN chunk_metadata {json_type}"
         ))
@@ -104,11 +243,12 @@ def _ensure_conversation_tables(conn) -> None:
     """Ensures conversation and message tables and indexes exist idempotently."""
     inspector = inspect(conn)
     tables = inspector.get_table_names()
-    json_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
-    timestamp_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
+    dialect_name = getattr(getattr(conn, "dialect", None), "name", "")
+    json_type = "JSONB" if dialect_name == "postgresql" else "JSON"
+    timestamp_type = "TIMESTAMP WITH TIME ZONE" if dialect_name == "postgresql" else "TIMESTAMP"
 
     if "conversations" not in tables:
-        if engine.dialect.name == "sqlite":
+        if dialect_name == "sqlite":
             conn.execute(text("""
                 CREATE TABLE conversations (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,7 +279,7 @@ def _ensure_conversation_tables(conn) -> None:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_updated_at ON conversations (updated_at)"))
 
     if "chat_messages" not in tables:
-        if engine.dialect.name == "sqlite":
+        if dialect_name == "sqlite":
             conn.execute(text(f"""
                 CREATE TABLE chat_messages (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -168,19 +308,123 @@ def _ensure_conversation_tables(conn) -> None:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_chat_messages_created_at ON chat_messages (created_at)"))
 
 
-def migrate_user_ownership() -> None:
-    """Migrate older databases to per-user repository ownership and uniqueness."""
-    inspector = inspect(engine)
-    with engine.begin() as conn:
+def _ensure_repository_vector_generation(conn) -> None:
+    """
+    Adds `repositories.vector_generation` (VARCHAR(36)) and backfills a distinct
+    UUID4 for any existing repository row lacking one. Leaves `code_chunks` untouched.
+    """
+    inspector = inspect(conn)
+    if "repositories" not in inspector.get_table_names():
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("repositories")}
+    if "vector_generation" not in columns:
+        conn.execute(text("ALTER TABLE repositories ADD COLUMN vector_generation VARCHAR(36)"))
+
+    rows = conn.execute(
+        text("SELECT id FROM repositories WHERE vector_generation IS NULL OR vector_generation = ''")
+    ).fetchall()
+    for (repo_id,) in rows:
+        conn.execute(
+            text("UPDATE repositories SET vector_generation = :gen WHERE id = :repo_id"),
+            {"gen": str(uuid.uuid4()), "repo_id": repo_id},
+        )
+
+    try:
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_repositories_vector_generation ON repositories (vector_generation)"))
+    except Exception:
+        pass
+
+
+def _ensure_vector_sync_tables(conn) -> None:
+    """Ensures Stage 2B/2C vector synchronization tables and indexes exist idempotently."""
+    from app.models.vector_sync import (
+        FileVectorVersion,
+        RepositoryReconcileFlag,
+        RepositoryVectorTombstone,
+        VectorSyncCheckpoint,
+        VectorSyncLease,
+        VectorSyncOutbox,
+        VectorSyncSchedule,
+    )
+
+    Base.metadata.create_all(
+        bind=conn,
+        tables=[
+            FileVectorVersion.__table__,
+            RepositoryVectorTombstone.__table__,
+            VectorSyncCheckpoint.__table__,
+            VectorSyncLease.__table__,
+            RepositoryReconcileFlag.__table__,
+            VectorSyncOutbox.__table__,
+            VectorSyncSchedule.__table__,
+        ],
+        checkfirst=True,
+    )
+
+
+def _ensure_architecture_tables(conn) -> None:
+    """Ensures Repository Architecture Intelligence additive tables exist idempotently."""
+    from app.models.architecture import (
+        ArchitectureChange,
+        ArchitectureDiagram,
+        ArchitectureEdge,
+        ArchitectureNode,
+        ArchitectureSnapshot,
+        DiagramConversation,
+        DiagramMessage,
+    )
+
+    Base.metadata.create_all(
+        bind=conn,
+        tables=[
+            ArchitectureSnapshot.__table__,
+            ArchitectureNode.__table__,
+            ArchitectureEdge.__table__,
+            ArchitectureChange.__table__,
+            ArchitectureDiagram.__table__,
+            DiagramConversation.__table__,
+            DiagramMessage.__table__,
+        ],
+        checkfirst=True,
+    )
+
+    # Idempotently enforce uniqueness on (repository_id, version) for pre-existing tables without dropping/altering data.
+    snap_indexes = {idx.get("name") for idx in inspect(conn).get_indexes("architecture_snapshots")}
+    snap_uqs = {uq.get("name") for uq in inspect(conn).get_unique_constraints("architecture_snapshots")}
+    if "uq_arch_snapshots_repo_version" not in snap_indexes and "uq_arch_snapshots_repo_version" not in snap_uqs:
+        dup_row = conn.execute(
+            text(
+                "SELECT repository_id, version FROM architecture_snapshots "
+                "GROUP BY repository_id, version HAVING COUNT(*) > 1 LIMIT 1"
+            )
+        ).first()
+        if dup_row is None:
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_arch_snapshots_repo_version "
+                    "ON architecture_snapshots (repository_id, version)"
+                )
+            )
+        else:
+            logger.warning(
+                "Skipped creating uq_arch_snapshots_repo_version due to existing duplicate snapshots (%s).",
+                dup_row,
+            )
+
+
+def migrate_user_ownership(target_engine=None) -> dict[str, bool]:
+    """Migrate older databases to per-user repository ownership, metadata columns, and safe FTS5 setup."""
+    active_engine = target_engine or engine
+    inspector = inspect(active_engine)
+    with active_engine.begin() as conn:
+        dialect_name = getattr(getattr(conn, "dialect", None), "name", "")
         for table in ("repositories", "ingestion_jobs"):
             if table not in inspector.get_table_names():
                 continue
             columns = {column["name"] for column in inspector.get_columns(table)}
             if "user_id" not in columns:
-                if engine.dialect.name == "sqlite":
-                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE"))
-                else:
-                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE"))
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE"))
                 conn.execute(text(f"CREATE INDEX ix_{table}_user_id ON {table} (user_id)"))
         # Existing installations had shared repositories and no owner field.
         # Preserve them under the first account created; later accounts start empty.
@@ -225,8 +469,8 @@ def migrate_user_ownership() -> None:
             analysis_columns = {
                 column["name"] for column in inspector.get_columns("issue_analyses")
             }
-            json_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
-            timestamp_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
+            json_type = "JSONB" if dialect_name == "postgresql" else "JSON"
+            timestamp_type = "TIMESTAMP WITH TIME ZONE" if dialect_name == "postgresql" else "TIMESTAMP"
             for column_name in ("issue_facts", "repository_evidence", "assumptions"):
                 if column_name not in analysis_columns:
                     conn.execute(text(
@@ -245,18 +489,79 @@ def migrate_user_ownership() -> None:
                     f"ALTER TABLE issue_analyses ADD COLUMN repository_indexed_at {timestamp_type}"
                 ))
             _ensure_issue_analysis_content_digest(conn)
+            _ensure_issue_analysis_provider_columns(conn)
 
         _ensure_code_chunk_rag_columns(conn)
         _ensure_code_chunk_embedding_columns(conn)
+        _ensure_repository_vector_generation(conn)
         _ensure_conversation_tables(conn)
+        _ensure_vector_sync_tables(conn)
+        _ensure_architecture_tables(conn)
+
+    # Isolate FTS5 initialization/integrity check in its own transaction so schema migrations
+    # are preserved and any FTS5 failure is logged loudly without silently reporting success.
+    fts_ready = False
+    if getattr(active_engine.dialect, "name", "") == "sqlite":
+        try:
+            with active_engine.begin() as fts_conn:
+                fts_ready = _ensure_code_chunks_fts(fts_conn, rebuild=None)
+        except Exception as exc:
+            logger.error("Failed to initialize SQLite FTS5 during startup migration: %s", exc, exc_info=True)
+            _set_engine_fts_ready(active_engine, False)
+            fts_ready = False
+
+    return {"fts_ready": fts_ready}
+
+
+def _execute_preserving_transaction(target, bind, ddl_fn) -> None:
+    """
+    Executes DDL on a Session, Connection, or Engine without prematurely committing
+    or unexpectedly rolling back a caller-owned outer transaction.
+    """
+    if isinstance(target, Session):
+        was_in_tx = target.in_transaction()
+        if was_in_tx:
+            with target.begin_nested():
+                ddl_fn(target)
+        else:
+            try:
+                ddl_fn(target)
+                target.commit()
+            except Exception:
+                target.rollback()
+                raise
+        return
+
+    if hasattr(target, "execute"):
+        in_tx_attr = getattr(target, "in_transaction", None)
+        was_in_tx = bool(in_tx_attr()) if callable(in_tx_attr) else True
+        if was_in_tx:
+            if hasattr(target, "begin_nested"):
+                with target.begin_nested():
+                    ddl_fn(target)
+            else:
+                ddl_fn(target)
+        else:
+            try:
+                ddl_fn(target)
+                if hasattr(target, "commit"):
+                    target.commit()
+            except Exception:
+                if hasattr(target, "rollback"):
+                    target.rollback()
+                raise
+        return
+
+    with bind.begin() as conn:
+        ddl_fn(conn)
 
 
 def init_fts_index(target=None, rebuild: bool = True) -> bool:
     """
     Initializes SQLite FTS5 external content virtual table `code_chunks_fts`
     and synchronization triggers for code_chunks.
-    Safe and idempotent.
-    If the target database dialect is not SQLite, returns False without making changes.
+    Safe, idempotent, and preserves caller-owned outer transactions.
+    If the target database dialect is not SQLite, or initialization fails, returns False.
     """
     if target is None:
         target = engine
@@ -276,49 +581,24 @@ def init_fts_index(target=None, rebuild: bool = True) -> bool:
         return False
 
     def _execute_ddl(connection):
-        connection.execute(text("""
-            CREATE VIRTUAL TABLE IF NOT EXISTS code_chunks_fts USING fts5(
-                file_path,
-                content,
-                content='code_chunks',
-                content_rowid='id',
-                tokenize='unicode61'
-            )
-        """))
-        connection.execute(text("""
-            CREATE TRIGGER IF NOT EXISTS code_chunks_fts_ai AFTER INSERT ON code_chunks BEGIN
-              INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
-            END;
-        """))
-        connection.execute(text("""
-            CREATE TRIGGER IF NOT EXISTS code_chunks_fts_ad AFTER DELETE ON code_chunks BEGIN
-              INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
-            END;
-        """))
-        connection.execute(text("""
-            CREATE TRIGGER IF NOT EXISTS code_chunks_fts_au AFTER UPDATE ON code_chunks BEGIN
-              INSERT INTO code_chunks_fts(code_chunks_fts, rowid, file_path, content) VALUES('delete', old.id, old.file_path, old.content);
-              INSERT INTO code_chunks_fts(rowid, file_path, content) VALUES (new.id, new.file_path, new.content);
-            END;
-        """))
+        connection.execute(text(_FTS_TABLE_DDL))
+        for _, (_, trigger_create_ddl) in _FTS_TRIGGER_SPECS.items():
+            connection.execute(text(trigger_create_ddl))
         if rebuild:
             connection.execute(text("INSERT INTO code_chunks_fts(code_chunks_fts) VALUES('rebuild')"))
 
-    if hasattr(target, "execute") and (hasattr(target, "commit") or hasattr(target, "rollback")):
-        _execute_ddl(target)
-        if hasattr(target, "commit"):
-            try:
-                target.commit()
-            except Exception:
-                pass
-    else:
-        with bind.begin() as conn:
-            _execute_ddl(conn)
-    return True
+    try:
+        _execute_preserving_transaction(target, bind, _execute_ddl)
+        _set_engine_fts_ready(bind, True)
+        return True
+    except Exception as exc:
+        logger.error("SQLite FTS5 init_fts_index failed: %s", exc, exc_info=True)
+        _set_engine_fts_ready(bind, False)
+        return False
 
 
 def drop_fts_index(target=None) -> bool:
-    """Drops the SQLite FTS5 table and triggers if present."""
+    """Drops the SQLite FTS5 table and triggers if present without committing caller transactions."""
     if target is None:
         target = engine
 
@@ -341,28 +621,156 @@ def drop_fts_index(target=None) -> bool:
         connection.execute(text("DROP TRIGGER IF EXISTS code_chunks_fts_au"))
         connection.execute(text("DROP TABLE IF EXISTS code_chunks_fts"))
 
-    if hasattr(target, "execute") and (hasattr(target, "commit") or hasattr(target, "rollback")):
-        _execute_drop(target)
-        if hasattr(target, "commit"):
-            try:
-                target.commit()
-            except Exception:
-                pass
-    else:
-        with bind.begin() as conn:
-            _execute_drop(conn)
+    _execute_preserving_transaction(target, bind, _execute_drop)
+    _set_engine_fts_ready(bind, None)
     return True
 
 
-def _ensure_code_chunks_fts(conn, rebuild: bool = False) -> None:
-    """Creates the SQLite FTS5 table and triggers if not already present."""
-    if conn.dialect.name != "sqlite":
-        return
-    inspector = inspect(conn)
-    if "code_chunks" not in inspector.get_table_names():
-        return
-    if "code_chunks_fts" not in inspector.get_table_names():
-        init_fts_index(conn, rebuild=rebuild)
+def _ensure_code_chunks_fts(
+    conn,
+    rebuild: bool | None = None,
+    max_auto_rebuild_rows: int = FTS_AUTO_REBUILD_MAX_ROWS,
+) -> bool:
+    """
+    Safely verifies and initializes the SQLite FTS5 virtual table and sync triggers.
+
+    - Valid existing table + all 3 valid triggers: fast-path NO-OP (no DDL writes, no rebuild).
+    - Missing table: creates `code_chunks_fts` + triggers; when `rebuild is None`, rebuilds only if
+      `0 < code_chunks <= max_auto_rebuild_rows` (empty fresh DBs skip rebuild).
+    - Trigger drift (one or more triggers missing or inconsistent): repairs affected triggers and
+      treats the existing FTS5 index as potentially stale; when `rebuild is None`, runs a bounded
+      rebuild if `code_chunks <= max_auto_rebuild_rows`, otherwise skips automatic rebuild, marks
+      FTS5 unavailable (`fts_ready=False`), logs the reason, and routes queries to SQL LIKE fallback.
+    - Failure: logs error visibly, marks FTS5 unavailable, and returns False.
+    """
+    dialect_name = getattr(getattr(conn, "dialect", None), "name", "")
+    if dialect_name != "sqlite":
+        return False
+
+    try:
+        inspector = inspect(conn)
+        if "code_chunks" not in inspector.get_table_names():
+            return False
+
+        fts_table_exists = bool(
+            conn.execute(
+                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='code_chunks_fts'")
+            ).scalar()
+        )
+        existing_triggers = dict(
+            conn.execute(
+                text("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='code_chunks'")
+            ).fetchall()
+        )
+
+        missing_triggers = [name for name in _FTS_TRIGGER_SPECS if name not in existing_triggers]
+        drifted_triggers = [
+            name
+            for name, (expected_sql, _) in _FTS_TRIGGER_SPECS.items()
+            if name in existing_triggers
+            and _normalize_ddl_sql(existing_triggers[name]) != _normalize_ddl_sql(expected_sql)
+        ]
+
+        # Fast path: existing valid FTS5 infrastructure -> no rebuild, no DDL writes.
+        if fts_table_exists and not missing_triggers and not drifted_triggers and rebuild is not True:
+            conn.execute(text("SELECT rowid FROM code_chunks_fts LIMIT 1")).fetchall()
+            _set_engine_fts_ready(conn, True)
+            return True
+
+        if not fts_table_exists:
+            if not init_fts_index(conn, rebuild=False):
+                _set_engine_fts_ready(conn, False)
+                return False
+
+            if rebuild is True:
+                conn.execute(text("INSERT INTO code_chunks_fts(code_chunks_fts) VALUES('rebuild')"))
+            elif rebuild is None:
+                bounded_count = (
+                    conn.execute(
+                        text("SELECT COUNT(*) FROM (SELECT 1 FROM code_chunks LIMIT :lim)"),
+                        {"lim": max_auto_rebuild_rows + 1},
+                    ).scalar()
+                    or 0
+                )
+                if 0 < bounded_count <= max_auto_rebuild_rows:
+                    logger.info(
+                        "Populating newly created code_chunks_fts for %d existing code_chunks rows.",
+                        bounded_count,
+                    )
+                    conn.execute(text("INSERT INTO code_chunks_fts(code_chunks_fts) VALUES('rebuild')"))
+                elif bounded_count > max_auto_rebuild_rows:
+                    logger.error(
+                        "Created code_chunks_fts and triggers, but skipped automatic rebuild because "
+                        "code_chunks exceeds max_auto_rebuild_rows=%d; marking FTS5 unavailable for SQL LIKE fallback.",
+                        max_auto_rebuild_rows,
+                    )
+                    _set_engine_fts_ready(conn, False)
+                    return False
+
+            conn.execute(text("SELECT rowid FROM code_chunks_fts LIMIT 1")).fetchall()
+            _set_engine_fts_ready(conn, True)
+            return True
+
+        # Existing FTS5 table with missing or drifted triggers: treat existing index as potentially stale.
+        has_trigger_drift = bool(missing_triggers or drifted_triggers)
+        if has_trigger_drift:
+            logger.warning(
+                "Repairing SQLite FTS5 triggers on code_chunks (missing=%s, inconsistent=%s); "
+                "index treated as potentially stale.",
+                missing_triggers,
+                drifted_triggers,
+            )
+            for name in drifted_triggers:
+                conn.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
+            for name in (*drifted_triggers, *missing_triggers):
+                _, create_ddl = _FTS_TRIGGER_SPECS[name]
+                conn.execute(text(create_ddl))
+
+        if rebuild is True:
+            conn.execute(text("INSERT INTO code_chunks_fts(code_chunks_fts) VALUES('rebuild')"))
+        elif has_trigger_drift and rebuild is None:
+            bounded_count = (
+                conn.execute(
+                    text("SELECT COUNT(*) FROM (SELECT 1 FROM code_chunks LIMIT :lim)"),
+                    {"lim": max_auto_rebuild_rows + 1},
+                ).scalar()
+                or 0
+            )
+            if bounded_count <= max_auto_rebuild_rows:
+                logger.info(
+                    "Rebuilding code_chunks_fts after trigger repair (%d rows <= max_auto_rebuild_rows=%d).",
+                    bounded_count,
+                    max_auto_rebuild_rows,
+                )
+                conn.execute(text("INSERT INTO code_chunks_fts(code_chunks_fts) VALUES('rebuild')"))
+            else:
+                logger.error(
+                    "Repaired FTS5 triggers, but skipped automatic rebuild after trigger drift because "
+                    "code_chunks exceeds max_auto_rebuild_rows=%d; marking FTS5 unavailable so SQL LIKE fallback operates.",
+                    max_auto_rebuild_rows,
+                )
+                _set_engine_fts_ready(conn, False)
+                return False
+
+        # Confirm FTS5 table is readable and all required triggers exist after repair.
+        conn.execute(text("SELECT rowid FROM code_chunks_fts LIMIT 1")).fetchall()
+        post_triggers = {
+            row[0]
+            for row in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='code_chunks'")
+            ).fetchall()
+        }
+        if not set(_FTS_TRIGGER_SPECS).issubset(post_triggers):
+            logger.error("SQLite FTS5 trigger verification failed after repair; triggers=%s", sorted(post_triggers))
+            _set_engine_fts_ready(conn, False)
+            return False
+
+        _set_engine_fts_ready(conn, True)
+        return True
+    except Exception as exc:
+        logger.error("SQLite FTS5 initialization/integrity check failed: %s", exc, exc_info=True)
+        _set_engine_fts_ready(conn, False)
+        return False
 
 
 def get_db() -> Generator[Session, None, None]:

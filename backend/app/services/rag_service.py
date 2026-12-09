@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, Sequence
 from sqlalchemy import case, column, func, literal_column, or_, table, text
 from sqlalchemy.orm import Session
 
@@ -20,20 +20,44 @@ from app.services.llm_service import LLMResponse, LLMService, LLMServiceError
 logger = logging.getLogger(__name__)
 
 
+def evidence_priority_key(item: dict[str, Any], idx: int = 0) -> tuple:
+    """
+    Deterministic relevance-aware ranking key for evidence selection and context budgeting.
+    Prioritizes stack-trace matches, exact repository-relative path matches, relevance scores,
+    and historical-commit reconstructions ahead of lower-signal semantic filler.
+    """
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    rel = item.get("relevance_score")
+    if rel is None:
+        rel = item.get("score")
+    score = float(rel) if rel is not None else 0.0
+    stack_match = 1 if (meta.get("stack_trace_match") or item.get("stack_trace_match")) else 0
+    exact_match = 1 if (meta.get("exact_path_match") or item.get("exact_path_match")) else 0
+    hist_match = 1 if (meta.get("commit_sha") or item.get("commit_sha") or item.get("historical_baseline_aligned")) else 0
+    return (-stack_match, -exact_match, -round(score, 6), -hist_match, idx)
+
+
 def deduplicate_evidence_chunks(chunks: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     """
-    Conservative, source-aware deduplication for retrieved code chunks.
-    Preserves distinct functions, nested methods, parent class context, and complementary evidence.
-    Suppresses exact source range duplicates and exact content duplicates
-    within the same repository and file.
+    Relevance-aware, deterministic source deduplication for retrieved code chunks.
+    Ranks candidate chunks by stack-trace/exact-path priority, relevance_score, and
+    historical fidelity before deduplicating so stronger or late-appended evidence
+    is never evicted by lower-scoring earlier results.
     """
+    if not chunks or limit <= 0:
+        return []
+
+    ranked_candidates = [
+        item for _, item in sorted(enumerate(chunks), key=lambda pair: evidence_priority_key(pair[1], pair[0]))
+    ]
+
     deduped: list[dict[str, Any]] = []
     seen_spans: set[tuple[Any, str, int, int]] = set()
     seen_content_hashes: set[tuple[Any, str, str]] = set()
 
-    for item in chunks:
+    for item in ranked_candidates:
         repo_id = item.get("repository_id")
-        file_path = item.get("file_path", "")
+        file_path = (item.get("file_path") or "").replace("\\", "/").strip().lstrip("/")
         start_line = item.get("start_line", 0)
         end_line = item.get("end_line", 0)
         content = item.get("content", "")
@@ -102,10 +126,12 @@ def build_fts5_match_query(query: str) -> tuple[str, list[str]]:
 
 def is_fts5_available(db: Any, table_name: str = "code_chunks_fts") -> bool:
     """
-    Checks if SQLite FTS5 is available and the virtual table exists in the current session.
-    Returns False immediately if db is None or dialect is not SQLite.
+    Checks if SQLite FTS5 is available, the virtual table exists, and is queryable.
+    Returns False immediately if db is None, dialect is not SQLite, or table probe fails.
     """
     if db is None:
+        return False
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table_name or ""):
         return False
     bind = getattr(db, "bind", None)
     if bind is None:
@@ -122,13 +148,21 @@ def is_fts5_available(db: Any, table_name: str = "code_chunks_fts") -> bool:
     if dialect_name != "sqlite":
         return False
     try:
+        from app.database import is_engine_fts_ready
+
+        if is_engine_fts_ready(bind) is False:
+            return False
         res = db.execute(
             text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:table_name"),
             {"table_name": table_name},
         ).scalar()
-        return bool(res)
+        if not res:
+            return False
+        # Confirm the virtual table itself is readable (detects corrupt/incomplete vtable states)
+        db.execute(text(f"SELECT rowid FROM {table_name} LIMIT 1")).fetchall()
+        return True
     except Exception as e:
-        logger.debug(f"FTS5 availability check returned exception: {e}")
+        logger.warning(f"FTS5 availability check failed for '{table_name}': {e}")
         return False
 
 
@@ -315,6 +349,7 @@ class RAGService:
         embedding_service: EmbeddingService | None = None,
         llm_service: LLMService | None = None,
         chunker: CodeChunker | None = None,
+        retrieval_coordinator: Any | None = None,
     ):
         self.embedding_service = embedding_service or EmbeddingService()
         self.llm_service = llm_service or LLMService()
@@ -322,6 +357,14 @@ class RAGService:
             chunk_size=settings.CHUNK_SIZE,
             chunk_overlap=settings.CHUNK_OVERLAP,
         )
+        self._retrieval_coordinator = retrieval_coordinator
+
+    def _get_retrieval_coordinator(self):
+        if self._retrieval_coordinator is None:
+            from app.services.vector_store.retrieval_service import VectorRetrievalCoordinator
+
+            self._retrieval_coordinator = VectorRetrievalCoordinator()
+        return self._retrieval_coordinator
 
     async def index_document(
         self,
@@ -380,20 +423,27 @@ class RAGService:
         existing_hashes = {c.chunk_hash: c for c in existing}
         new_hashes = {c.chunk_hash for c in chunks}
 
-        # Remove stale chunks that no longer exist in new content
+        # Remove stale chunks or chunks whose stored embedding is incompatible with active config
+        reusable_hashes: dict[str, CodeChunk] = {}
         for h, old_chunk in existing_hashes.items():
-            if h not in new_hashes:
+            if h not in new_hashes or not self.embedding_service.is_compatible_chunk(old_chunk):
                 db.delete(old_chunk)
+            else:
+                reusable_hashes[h] = old_chunk
 
         indexed_count = 0
         for chunk in chunks:
-            if chunk.chunk_hash in existing_hashes:
-                # Unchanged chunk: keep existing embedding without recomputing
+            if chunk.chunk_hash in reusable_hashes:
+                # Unchanged chunk with compatible embedding: reuse without recomputing
                 indexed_count += 1
                 continue
 
-            # Compute embedding for new chunk
+            # Compute embedding for new or incompatible chunk
             emb = await self.embedding_service.get_embedding(chunk.content)
+            emb_meta = self.embedding_service.resolve_embedding_metadata(emb)
+            chunk_meta = dict(chunk.metadata or {})
+            chunk_meta["embedding_representation"] = emb_meta["representation"]
+            chunk_meta["embedding_version"] = emb_meta["version"]
 
             new_record = CodeChunk(
                 repository_id=repository_id,
@@ -407,7 +457,11 @@ class RAGService:
                 source_type=source_type,
                 document_id=chunk.document_id,
                 source_url=chunk.source_url,
-                chunk_metadata=chunk.metadata,
+                chunk_metadata=chunk_meta,
+                embedding_provider=emb_meta["provider"],
+                embedding_model=emb_meta["model"],
+                embedding_dim=len(emb),
+                embedding_version=emb_meta["version"],
                 indexed_at=datetime.now(timezone.utc),
             )
             db.add(new_record)
@@ -514,65 +568,93 @@ class RAGService:
         top_k: int | None = None,
         threshold: float | None = None,
         source_types: list[str] | None = None,
+        allowed_repository_ids: Sequence[int] | None = None,
     ) -> list[dict[str, Any]]:
         """
-        Retrieves top relevant chunks from persistent vector store with authorization filtering.
+        Retrieves top relevant chunks with repository/user authorization filtering.
+        Routes via Stage 2D VectorRetrievalCoordinator (`disabled` when QDRANT_ENABLED=false,
+        `shadow` default when QDRANT_ENABLED=true, or isolated opt-in `vector_only`).
         """
         clean_q = query.strip()
         if not clean_q:
             return []
 
+        if allowed_repository_ids is not None and len(allowed_repository_ids) == 0:
+            return []
+
         limit = top_k or settings.RAG_TOP_K
         min_sim = threshold if threshold is not None else settings.RAG_SIMILARITY_THRESHOLD
 
-        # 1. Compute query embedding
-        query_emb = await self.embedding_service.get_embedding(clean_q)
+        async def _run_sqlite_query(scoped_source_types: Sequence[str] | None) -> list[dict[str, Any]]:
+            # 1. Compute query embedding
+            query_emb = await self.embedding_service.get_embedding(clean_q)
 
-        # 2. Query vector store with repository and user scoping
-        chunk_query = db.query(CodeChunk, Repository.full_name).join(
-            Repository, CodeChunk.repository_id == Repository.id
-        )
-        if user_id is not None:
-            chunk_query = chunk_query.filter(Repository.user_id == user_id)
-        if repository_id is not None:
-            chunk_query = chunk_query.filter(CodeChunk.repository_id == repository_id)
-        if source_types:
-            chunk_query = chunk_query.filter(CodeChunk.source_type.in_(source_types))
-
-        # Intelligent candidate pre-filtering across the entire repository
-        candidates = fetch_candidate_chunks(chunk_query, clean_q, max_candidates=300)
-        if not candidates:
-            return []
-
-        scored_results: list[dict[str, Any]] = []
-        for chunk, repo_name in candidates:
-            score = self.embedding_service.hybrid_relevance_score(
-                query=clean_q,
-                query_embedding=query_emb,
-                content=chunk.content,
-                content_embedding=chunk.embedding,
-                file_path=chunk.file_path,
+            # 2. Query vector store with repository and user scoping
+            chunk_query = db.query(CodeChunk, Repository.full_name).join(
+                Repository, CodeChunk.repository_id == Repository.id
             )
-            if score >= min_sim:
-                scored_results.append({
-                    "id": chunk.id,
-                    "repository_id": chunk.repository_id,
-                    "repository_name": repo_name,
-                    "file_path": chunk.file_path,
-                    "source_type": chunk.source_type or "code",
-                    "document_id": chunk.document_id,
-                    "source_url": chunk.source_url,
-                    "language": chunk.language or "text",
-                    "start_line": chunk.start_line,
-                    "end_line": chunk.end_line,
-                    "content": chunk.content,
-                    "relevance_score": score,
-                    "metadata": chunk.chunk_metadata or {},
-                })
+            if user_id is not None:
+                chunk_query = chunk_query.filter(Repository.user_id == user_id)
+            if repository_id is not None:
+                chunk_query = chunk_query.filter(CodeChunk.repository_id == repository_id)
+            if allowed_repository_ids is not None:
+                chunk_query = chunk_query.filter(CodeChunk.repository_id.in_(list(allowed_repository_ids)))
+            if scoped_source_types:
+                chunk_query = chunk_query.filter(CodeChunk.source_type.in_(scoped_source_types))
 
-        scored_results.sort(key=lambda x: x["relevance_score"], reverse=True)
+            # Intelligent candidate pre-filtering across the entire repository
+            candidates = fetch_candidate_chunks(chunk_query, clean_q, max_candidates=300)
+            if not candidates:
+                return []
 
-        return deduplicate_evidence_chunks(scored_results, limit)
+            scored_results: list[dict[str, Any]] = []
+            for chunk, repo_name in candidates:
+                score = self.embedding_service.hybrid_relevance_score(
+                    query=clean_q,
+                    query_embedding=query_emb,
+                    content=chunk.content,
+                    content_embedding=chunk.embedding,
+                    file_path=chunk.file_path,
+                )
+                if score >= min_sim:
+                    scored_results.append({
+                        "id": chunk.id,
+                        "repository_id": chunk.repository_id,
+                        "repository_name": repo_name,
+                        "file_path": chunk.file_path,
+                        "source_type": chunk.source_type or "code",
+                        "document_id": chunk.document_id,
+                        "source_url": chunk.source_url,
+                        "language": chunk.language or "text",
+                        "start_line": chunk.start_line,
+                        "end_line": chunk.end_line,
+                        "content": chunk.content,
+                        "relevance_score": score,
+                        "metadata": chunk.chunk_metadata or {},
+                    })
+
+            scored_results.sort(key=lambda x: x["relevance_score"], reverse=True)
+            return deduplicate_evidence_chunks(scored_results, limit)
+
+        async def _sqlite_retrieve() -> list[dict[str, Any]]:
+            return await _run_sqlite_query(source_types)
+
+        needs_code_comparator = source_types is None or set(source_types) != {"code"}
+        code_comparator = (lambda: _run_sqlite_query(["code"])) if needs_code_comparator else None
+
+        coordinator = self._get_retrieval_coordinator()
+        return await coordinator.execute_retrieval(
+            db,
+            query=clean_q,
+            repository_id=repository_id,
+            user_id=user_id,
+            allowed_repository_ids=allowed_repository_ids,
+            limit=limit,
+            min_sim=min_sim,
+            source_types=source_types,
+            sqlite_executor=_sqlite_retrieve,
+            sqlite_code_comparator=code_comparator,
+        )
 
     async def diagnose_issue_rag(
         self,
@@ -765,6 +847,8 @@ Analyze the following GitHub issue strictly using the provided repository eviden
             "evidence": evidence_chunks,
             "provider": response.provider,
             "model": response.model,
+            "provider_failover": response.provider_failover,
+            "fallback_used": response.fallback_used,
             "fix_target_file": target_file,
             "implementation_steps": implementation_steps,
             "proposed_code_patch": proposed_code_patch,

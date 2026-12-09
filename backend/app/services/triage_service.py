@@ -853,7 +853,7 @@ class TriageService:
             "severity": "warning",
         }]
 
-    async def diagnose_issue(self, issue: Issue, db: Session) -> IssueAnalysis:
+    async def diagnose_issue(self, issue: Issue, db: Session, trace_id: str | None = None) -> IssueAnalysis:
         # 1. Primary LangGraph Investigation Path:
         # When using standard RAGService, directly delegate to the LangGraph solver.
         # This completely avoids redundant heuristic precomputation (classify_category,
@@ -862,7 +862,14 @@ class TriageService:
         if getattr(self.rag_service.diagnose_issue_rag, "__module__", None) == "app.services.rag_service":
             from app.agents.issue_solver.graph import solve_issue_graph
             try:
-                return await solve_issue_graph(issue, db, self.rag_service, self.llm_service)
+                if trace_id:
+                    return await solve_issue_graph(issue, db, self.rag_service, self.llm_service, trace_id=trace_id)
+                else:
+                    return await solve_issue_graph(issue, db, self.rag_service, self.llm_service)
+            except TypeError as te:
+                if "trace_id" in str(te):
+                    return await solve_issue_graph(issue, db, self.rag_service, self.llm_service)
+                raise te
             except Exception as llm_err:
                 logger.error(f"RAG LLM triage generation error: {llm_err}")
                 raise llm_err
@@ -1027,6 +1034,23 @@ class TriageService:
             "model_version": self.model_version,
             "triage_source": "partial_fallback" if llm_grounded else "deterministic_fallback",
             "field_provenance": field_provenance,
+            "trace_id": trace_id,
+            "llm_provider": (
+                (llm_grounded.get("provider") if isinstance(llm_grounded, dict) else None)
+                or getattr(getattr(self.llm_service, "primary_provider", None), "value", str(getattr(self.llm_service, "primary_provider", "gemini")))
+            ),
+            "llm_model": (
+                (llm_grounded.get("model") if isinstance(llm_grounded, dict) else None)
+                or (
+                    getattr(self.llm_service, "gemini_model", "gemini-3.5-flash-lite")
+                    if str(getattr(self.llm_service, "primary_provider", "gemini")).lower() == "gemini"
+                    else getattr(self.llm_service, "ollama_model", "llama3.2")
+                )
+            ),
+            "provider_failover": bool(llm_grounded.get("provider_failover", False)) if isinstance(llm_grounded, dict) else False,
+            "fallback_used": bool(llm_grounded.get("fallback_used", False)) if isinstance(llm_grounded, dict) else False,
+            "execution_status": "ai_generated" if llm_grounded else "deterministic_fallback",
+            "provider_info": {},
             "root_cause_hypothesis": root_cause,
             "error_type": error_type,
             "stack_trace_detected": has_stack_trace,

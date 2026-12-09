@@ -11,6 +11,24 @@ from app.models.code_diff import CodeDiff
 from app.models.code_chunk import CodeChunk
 from app.models.code_index_status import CodeIndexStatus
 from app.models.conversation import Conversation, ChatMessage
+from app.models.vector_sync import (
+    FileVectorVersion,
+    RepositoryReconcileFlag,
+    RepositoryVectorTombstone,
+    VectorSyncCheckpoint,
+    VectorSyncLease,
+    VectorSyncOutbox,
+    VectorSyncSchedule,
+)
+from app.models.architecture import (
+    ArchitectureChange,
+    ArchitectureDiagram,
+    ArchitectureEdge,
+    ArchitectureNode,
+    ArchitectureSnapshot,
+    DiagramConversation,
+    DiagramMessage,
+)
 
 __all__ = [
     "Base",
@@ -27,4 +45,18 @@ __all__ = [
     "CodeIndexStatus",
     "Conversation",
     "ChatMessage",
+    "FileVectorVersion",
+    "RepositoryVectorTombstone",
+    "VectorSyncCheckpoint",
+    "VectorSyncLease",
+    "RepositoryReconcileFlag",
+    "VectorSyncOutbox",
+    "VectorSyncSchedule",
+    "ArchitectureSnapshot",
+    "ArchitectureNode",
+    "ArchitectureEdge",
+    "ArchitectureChange",
+    "ArchitectureDiagram",
+    "DiagramConversation",
+    "DiagramMessage",
 ]
