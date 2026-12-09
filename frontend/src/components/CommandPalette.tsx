@@ -800,9 +800,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                                 Target: <code>{inv.fix_target_file}</code>
                               </span>
                             )}
-                            {inv.confidence && (
+                            {inv.confidence !== null && inv.confidence !== undefined && (
                               <span style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginLeft: "auto" }}>
-                                Rule score: {inv.confidence.toFixed(2)}
+                                Score: {inv.confidence.toFixed(2)}
                               </span>
                             )}
                           </div>
@@ -1000,7 +1000,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </span>
           </div>
           <div className="footer-branding">
-            <Sparkles size={11} color="#818cf8" style={{ marginRight: "3px" }} />
+            <Sparkles size={11} color="var(--accent-primary-hover)" style={{ marginRight: "3px" }} />
             <span>RepoMind AI Intelligence</span>
           </div>
         </div>

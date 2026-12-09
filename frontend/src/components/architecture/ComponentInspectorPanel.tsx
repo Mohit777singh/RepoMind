@@ -472,9 +472,9 @@ export const ComponentInspectorPanel: React.FC<ComponentInspectorPanelProps> = (
                 onChange={(e) => setProviderMode(e.target.value as any)}
                 className="arch-select-sm"
               >
-                <option value="auto">Auto LLM</option>
-                <option value="gemini">Gemini</option>
-                <option value="ollama">Local Ollama</option>
+                <option value="auto">Auto Engine</option>
+                <option value="gemini">Cloud Engine</option>
+                <option value="ollama">Local Engine</option>
               </select>
               {conversation && conversation.messages.length > 0 && (
                 <button className="arch-mini-btn" onClick={handleClearChat} title="Clear component conversation">

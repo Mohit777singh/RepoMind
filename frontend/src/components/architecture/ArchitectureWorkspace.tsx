@@ -289,7 +289,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
           <Activity size={38} style={{ color: "var(--accent-color)" }} />
           <h3>No Architecture Snapshot for {selectedRepo.full_name}</h3>
           <p>
-            Generate a deterministic AST & graph-backed architecture map of modules, APIs, classes, and database models
+            Generate an AST &amp; graph-backed architecture map of modules, APIs, classes, and database models
             with clickable Mermaid diagrams and AI inspection.
           </p>
           <button className="arch-btn-primary" onClick={() => handleAnalyze(false)} disabled={analyzing}>

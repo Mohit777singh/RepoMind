@@ -17,20 +17,28 @@ import {
 
 interface AddRepositoryModalProps {
   isOpen: boolean;
+  initialInput?: string;
   onClose: () => void;
   onSuccess: () => void;
 }
 
 export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
   isOpen,
+  initialInput = "",
   onClose,
   onSuccess,
 }) => {
-  const [repoInput, setRepoInput] = useState("");
+  const [repoInput, setRepoInput] = useState(initialInput);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeJob, setActiveJob] = useState<IngestionJob | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (isOpen && initialInput) {
+      setRepoInput(initialInput);
+    }
+  }, [isOpen, initialInput]);
 
   useEffect(() => {
     return () => {
@@ -131,7 +139,7 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
   };
 
   return (
-    <div className="modal-overlay" onClick={handleClose}>
+    <div className="modal-overlay" onClick={handleClose} role="dialog" aria-modal="true" aria-label="Ingest GitHub Repository">
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
@@ -142,14 +150,14 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
           <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
             <div
               style={{
-                width: "32px",
-                height: "32px",
-                borderRadius: "var(--radius-sm)",
-                backgroundColor: "rgba(99, 102, 241, 0.15)",
+                width: "36px",
+                height: "36px",
+                borderRadius: "12px",
+                backgroundColor: "var(--accent-soft)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#818cf8",
+                color: "var(--accent-primary-hover)",
               }}
             >
               <FolderGit2 size={18} />
@@ -164,8 +172,8 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
           <button
             className="close-btn"
             onClick={handleClose}
-            disabled={isSubmitting && activeJob?.status === "running"}
             aria-label="Close modal"
+            title={isSubmitting ? "Close modal (ingestion continues in background)" : "Close modal"}
           >
             <X size={18} />
           </button>
@@ -182,10 +190,10 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
         {activeJob && (
           <div
             style={{
-              padding: "1rem",
+              padding: "1.1rem",
               borderRadius: "var(--radius-md)",
-              backgroundColor: "var(--bg-card)",
-              border: "1px solid var(--border-color)",
+              backgroundColor: "#FAF6F4",
+              border: "1px solid var(--border-subtle)",
               marginBottom: "1.5rem",
               position: "relative",
               overflow: "hidden",
@@ -237,21 +245,22 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
             >
               <div
                 style={{
-                  padding: "0.5rem",
+                  padding: "0.55rem",
                   borderRadius: "var(--radius-xs)",
                   backgroundColor:
                     getStepState(1) === "done"
-                      ? "rgba(16, 185, 129, 0.12)"
-                      : "rgba(255, 255, 255, 0.03)",
+                      ? "var(--success-bg)"
+                      : "#FFFFFF",
                   border: `1px solid ${
                     getStepState(1) === "done"
-                      ? "rgba(16, 185, 129, 0.3)"
+                      ? "var(--success-border)"
                       : "var(--border-subtle)"
                   }`,
-                  color: getStepState(1) === "done" ? "#34d399" : "var(--text-secondary)",
+                  color: getStepState(1) === "done" ? "var(--success-text)" : "var(--text-secondary)",
                   display: "flex",
                   alignItems: "center",
                   gap: "0.35rem",
+                  fontWeight: 600,
                 }}
               >
                 {getStepState(1) === "done" ? <Check size={12} /> : <Clock size={12} />}
@@ -260,34 +269,35 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
 
               <div
                 style={{
-                  padding: "0.5rem",
+                  padding: "0.55rem",
                   borderRadius: "var(--radius-xs)",
                   backgroundColor:
                     activeJob.status === "running"
-                      ? "rgba(99, 102, 241, 0.15)"
+                      ? "var(--accent-soft)"
                       : activeJob.status === "completed"
-                      ? "rgba(16, 185, 129, 0.12)"
-                      : "rgba(255, 255, 255, 0.03)",
+                      ? "var(--success-bg)"
+                      : "#FFFFFF",
                   border: `1px solid ${
                     activeJob.status === "running"
-                      ? "rgba(99, 102, 241, 0.4)"
+                      ? "rgba(225, 155, 56, 0.45)"
                       : activeJob.status === "completed"
-                      ? "rgba(16, 185, 129, 0.3)"
+                      ? "var(--success-border)"
                       : "var(--border-subtle)"
                   }`,
                   color:
                     activeJob.status === "running"
-                      ? "#a5b4fc"
+                      ? "#9A5F0D"
                       : activeJob.status === "completed"
-                      ? "#34d399"
+                      ? "var(--success-text)"
                       : "var(--text-secondary)",
                   display: "flex",
                   alignItems: "center",
                   gap: "0.35rem",
+                  fontWeight: 600,
                 }}
               >
                 {activeJob.status === "running" ? (
-                  <Loader2 size={12} style={{ animation: "spin 1s linear infinite" }} />
+                  <Loader2 size={12} className="spin" />
                 ) : activeJob.status === "completed" ? (
                   <Check size={12} />
                 ) : (
@@ -298,24 +308,25 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
 
               <div
                 style={{
-                  padding: "0.5rem",
+                  padding: "0.55rem",
                   borderRadius: "var(--radius-xs)",
                   backgroundColor:
                     activeJob.status === "completed"
-                      ? "rgba(16, 185, 129, 0.12)"
-                      : "rgba(255, 255, 255, 0.03)",
+                      ? "var(--success-bg)"
+                      : "#FFFFFF",
                   border: `1px solid ${
                     activeJob.status === "completed"
-                      ? "rgba(16, 185, 129, 0.3)"
+                      ? "var(--success-border)"
                       : "var(--border-subtle)"
                   }`,
                   color:
                     activeJob.status === "completed"
-                      ? "#34d399"
+                      ? "var(--success-text)"
                       : "var(--text-secondary)",
                   display: "flex",
                   alignItems: "center",
                   gap: "0.35rem",
+                  fontWeight: 600,
                 }}
               >
                 {activeJob.status === "completed" ? (
@@ -440,9 +451,8 @@ export const AddRepositoryModal: React.FC<AddRepositoryModalProps> = ({
               type="button"
               className="btn btn-secondary"
               onClick={handleClose}
-              disabled={isSubmitting}
             >
-              Cancel
+              {isSubmitting ? "Run in Background" : "Cancel"}
             </button>
             <button
               type="submit"

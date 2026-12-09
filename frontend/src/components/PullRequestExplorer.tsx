@@ -421,10 +421,8 @@ export const PullRequestExplorer: React.FC<PullRequestExplorerProps> = ({
                               setSelectedPr(pr);
                             }}
                             style={{
-                              padding: "0.275rem 0.65rem",
+                              padding: "0.3rem 0.75rem",
                               fontSize: "0.75rem",
-                              color: "#a5b4fc",
-                              borderColor: "rgba(99, 102, 241, 0.35)",
                               display: "inline-flex",
                               alignItems: "center",
                               gap: "0.35rem",
@@ -459,12 +457,12 @@ export const PullRequestExplorer: React.FC<PullRequestExplorerProps> = ({
           {/* Pagination Controls */}
           <div
             style={{
-              padding: "0.85rem 1.25rem",
+              padding: "0.9rem 1.25rem",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
               borderTop: "1px solid var(--border-subtle)",
-              backgroundColor: "rgba(255, 255, 255, 0.015)",
+              backgroundColor: "#FAF6F4",
               flexWrap: "wrap",
               gap: "1rem",
             }}

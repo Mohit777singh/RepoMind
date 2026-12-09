@@ -115,6 +115,30 @@ def _resolve_import_to_repo_file(
             candidates.extend([f"{rel_base}.py", f"{rel_base}/__init__.py", f"{rel_base}.ts", f"{rel_base}.tsx", f"{rel_base}.js"])
     else:
         mod_path = import_mod.replace(".", "/")
+        if src_norm.endswith(".java"):
+            # Prefer files inside the same Java source root / subproject
+            java_candidates: list[str] = []
+            if "/src/main/java/" in src_norm:
+                java_root = src_norm.split("/src/main/java/", 1)[0] + "/src/main/java/"
+                java_candidates.append(f"{java_root}{mod_path}.java")
+            for cand in java_candidates:
+                if cand in all_files_set:
+                    return cand
+            suffix = f"/{mod_path}.java"
+            exact = f"{mod_path}.java"
+            matches = [f for f in all_files_set if f == exact or f.endswith(suffix)]
+            if matches:
+                # Pick match sharing longest directory prefix with source_file
+                src_parts = src_norm.split("/")
+                matches.sort(
+                    key=lambda m: sum(
+                        1 for a, b in zip(src_parts, m.split("/")) if a == b
+                    ),
+                    reverse=True,
+                )
+                return matches[0]
+            return None
+
         for prefix in ("", "backend/", "src/", "frontend/src/", "app/"):
             candidates.extend([
                 f"{prefix}{mod_path}.py",
@@ -136,20 +160,22 @@ def _classify_file_role(file_path: str, ext_res: FileExtractionResult) -> str:
     low = "/" + file_path.lower().lstrip("/")
     stem = Path(low).stem
     if ext_res.entry_points and (
-        "/main." in low or "/app." in low or "/server." in low or "/index." in low
+        "/main." in low or "/app." in low or "/server." in low or "/index." in low or stem.endswith("application")
     ):
         return "entrypoint"
-    if ext_res.routes or "/routers/" in low or "/routes/" in low or "/controllers/" in low:
+    if ext_res.routes or "/routers/" in low or "/routes/" in low or "/controllers/" in low or "/controller/" in low or stem.endswith("controller"):
         return "router"
-    if stem in ("auth", "security", "authorization") or "/auth/" in low or "/security/" in low:
+    if stem in ("auth", "security", "authorization") or "/auth/" in low or "/security/" in low or "securityconfig" in stem or "jwt" in stem:
         return "auth"
-    if ext_res.config_entities or low.endswith("config.py") or low.endswith("settings.py"):
+    if ext_res.config_entities or low.endswith(("config.py", "settings.py", "config.java", "properties.java")) or "/config/" in low:
         return "config"
-    if ext_res.background_tasks or "/worker" in low or "/outbox" in low or "/jobs/" in low or "/tasks/" in low:
+    if ext_res.background_tasks or "/worker" in low or "/outbox" in low or "/jobs/" in low or "/tasks/" in low or "/events/" in low or "/kafka/" in low:
         return "worker"
-    if ext_res.db_entities or "/models/" in low or "/repositories/" in low or "/database" in low or low.endswith((".sql", ".prisma")):
-        return "repository" if ("/repositories/" in low or "/database" in low) else "module"
-    if "/services/" in low or "/service." in low or stem.endswith("_service") or "/agents/" in low or "/providers/" in low or "/application/" in low or "/domain/" in low:
+    if "/repositories/" in low or "/repository/" in low or "/dao/" in low or "/database" in low or stem.endswith(("repository", "repositoryimpl", "dao")):
+        return "repository"
+    if ext_res.db_entities or "/models/" in low or "/model/" in low or "/entity/" in low or "/entities/" in low or low.endswith((".sql", ".prisma")):
+        return "module"
+    if "/services/" in low or "/service/" in low or "/service." in low or stem.endswith(("_service", "service", "serviceimpl")) or "/agents/" in low or "/providers/" in low or "/application/" in low or "/domain/" in low:
         return "service"
     return "file"
 
@@ -177,31 +203,39 @@ def _component_bucket_for_node(node: GraphNode) -> tuple[str, str, str]:
     if node.node_type == "external_system":
         return f"external:{node.name.lower()}", node.name, "External Integrations"
 
-    # 2. Explicit database entities group into Persistence: Database Models
+    # 2. Explicit database entities stay distinct domain/table models for LLD clarity
     if node.node_type == "database_entity":
-        return "persistence:models", "Database & ORM Models", "Data & Persistence"
+        return f"persistence:entity:{node.name.lower()}", f"{node.name} (Entity)", "Data & Persistence"
 
     # 3. Entrypoints & Startup
-    if node.node_type == "entrypoint" or stem in ("main", "server", "run_backend", "cli"):
+    if node.node_type == "entrypoint" or stem in ("main", "server", "run_backend", "cli") or stem.endswith("application"):
         return "entrypoint:app", "Application Entrypoint & Startup", "Entry Points"
 
     # 4. Configuration & Settings
-    if node.node_type == "config" or stem in ("config", "settings"):
-        return "config:settings", "Configuration & Settings", "Core Infrastructure"
+    if node.node_type == "config" or stem in ("config", "settings") or "/config/" in fp or stem.endswith(("config", "properties")):
+        if stem in ("config", "settings"):
+            return "config:settings", "Configuration & Settings", "Core Infrastructure"
+        return f"config:{stem}", _humanize_token(orig_stem), "Core Infrastructure"
 
     # 5. Auth & Ownership (strict auth/security symbols; excludes HTTP/tool sessions like Flask SessionMixin or JadxSession)
-    if node.node_type == "auth" or stem in ("auth", "security", "authorization", "jwt", "oauth", "permissions", "rbac") or "/auth/" in fp or "/security/" in fp:
-        return "auth:security", "Auth & Ownership Validation", "Auth & Validation"
+    if node.node_type == "auth" or stem in ("auth", "security", "authorization", "jwt", "oauth", "permissions", "rbac") or "/auth/" in fp or "/security/" in fp or "securityconfig" in stem:
+        if stem in ("auth", "security", "authorization"):
+            return "auth:security", "Auth & Ownership Validation", "Auth & Validation"
+        return f"auth:{stem}", _humanize_token(orig_stem), "Auth & Validation"
 
     # 6. Persistence & Repositories / Data Access
-    if node.node_type == "repository" or stem in ("database", "db") or "/repositories/" in fp:
-        return "persistence:data_access", "Data Access & Persistence Layer", "Data & Persistence"
+    if node.node_type == "repository" or stem in ("database", "db") or "/repositories/" in fp or "/repository/" in fp or "/dao/" in fp or stem.endswith(("repository", "repositoryimpl", "dao")):
+        if stem in ("database", "db"):
+            return "persistence:data_access", "Data Access & Persistence Layer", "Data & Persistence"
+        return f"persistence:{stem}", _humanize_token(orig_stem), "Data & Persistence"
     if any(k in stem for k in ("vector", "qdrant", "outbox", "reconcil", "backfill")):
         return "worker:vector_sync", "Vector Sync & Outbox Worker", "Background Workers"
 
     # 7. Background Workers & Ingestion
-    if node.node_type == "worker" or any(k in stem for k in ("ingestion", "worker", "scheduler")) or "/jobs/" in fp or "/tasks/" in fp:
-        return "worker:ingestion", "Background Ingestion & Workers", "Background Workers"
+    if node.node_type == "worker" or any(k in stem for k in ("ingestion", "worker", "scheduler")) or "/jobs/" in fp or "/tasks/" in fp or "/events/" in fp or "/kafka/" in fp:
+        if any(k in stem for k in ("ingestion", "worker", "scheduler")):
+            return "worker:ingestion", "Background Ingestion & Workers", "Background Workers"
+        return f"worker:{stem}", _humanize_token(orig_stem), "Background Workers"
 
     # 8. Frontend UI vs Backend API Routers vs Domain Services
     if any(seg in fp for seg in ("frontend/", "/components/", "/pages/", ".tsx", ".jsx")):
@@ -211,7 +245,7 @@ def _component_bucket_for_node(node: GraphNode) -> tuple[str, str, str]:
             return "ui:api_client", "Frontend API Client", "Frontend UI"
         return "ui:dashboard", "Frontend Web Workspace", "Frontend UI"
 
-    if node.node_type in ("router", "api_endpoint") or "/routers/" in fp or "/routes/" in fp or "/controllers/" in fp:
+    if node.node_type in ("router", "api_endpoint") or "/routers/" in fp or "/routes/" in fp or "/controllers/" in fp or "/controller/" in fp or stem.endswith("controller"):
         domain = _humanize_token(re.sub(r"(router|routes|controller)$", "", orig_stem, flags=re.IGNORECASE) or "core")
         if stem in ("architecture",):
             return "api:architecture", "API: Architecture Routes", "API Routes & Controllers"
@@ -221,7 +255,7 @@ def _component_bucket_for_node(node: GraphNode) -> tuple[str, str, str]:
             return "api:repos_chat", "API: Repos, Search & Chat", "API Routes & Controllers"
         if stem in ("auth", "system"):
             return "api:auth_system", "API: Auth & System Routes", "API Routes & Controllers"
-        return f"api:{stem}", f"API Router: {domain}", "API Routes & Controllers"
+        return f"api:{stem}", f"Controller: {domain}" if stem.endswith("controller") else f"API Router: {domain}", "API Routes & Controllers"
 
     # 9. AI / LLM / RAG Engines vs Domain Services vs Providers
     if any(k in stem for k in ("llm", "embedding", "rag", "triage", "solver")):
@@ -241,9 +275,9 @@ def _component_bucket_for_node(node: GraphNode) -> tuple[str, str, str]:
     if stem.startswith(("adb", "jadx", "apktool", "ghidra")):
         prefix = next(k for k in ("adb", "jadx", "apktool", "ghidra") if stem.startswith(k))
         return f"provider:{prefix}", f"{prefix.upper()} Analysis Provider", "Application Services"
-    if node.node_type == "service" or "/services/" in fp or "/application/" in fp or "/domain/" in fp:
+    if node.node_type == "service" or "/services/" in fp or "/service/" in fp or "/application/" in fp or "/domain/" in fp or stem.endswith(("service", "serviceimpl")):
         human = _humanize_token(orig_stem)
-        label = human if human.lower().endswith("service") else f"{human} Service"
+        label = human if any(w in human.lower() for w in ("service", "impl")) else f"{human} Service"
         return f"service:{stem}", label, "Application Services"
 
     # Fallback: preserve original CamelCase/snake_case module label
@@ -360,6 +394,14 @@ def build_architecture_graph(
                 attributes={
                     "classes": [c.name for c in ext.classes],
                     "functions": [f.name for f in ext.functions[:25]],
+                    "methods": [
+                        m.get("signature") or m.get("name")
+                        for c in ext.classes
+                        for m in (c.methods or [])
+                        if isinstance(m, dict)
+                    ][:20],
+                    "fields": [a for c in ext.classes for a in (c.attributes or [])][:15],
+                    "stereotype": next((c.stereotype for c in ext.classes if c.stereotype), None),
                     "routes": [f"{r.method} {r.path}" for r in ext.routes],
                     "db_entities": [d["name"] for d in ext.db_entities],
                     "entry_points": ext.entry_points,
@@ -393,6 +435,7 @@ def build_architecture_graph(
                         "bases": cls.bases,
                         "methods": cls.methods[:25],
                         "attributes": cls.attributes[:20],
+                        "stereotype": cls.stereotype,
                     },
                 )
             )
@@ -529,6 +572,25 @@ def build_architecture_graph(
         imported_files: dict[str, int] = {}
         imported_symbol_to_file: dict[str, str] = {}
         for imp in ext.imports:
+            if imp.module.endswith(".*") and fp.endswith(".java"):
+                pkg_slash = imp.module[:-2].replace(".", "/")
+                for cand_fp in all_files:
+                    if f"/{pkg_slash}/" in f"/{cand_fp}" and cand_fp != fp:
+                        imported_files[cand_fp] = imp.line
+                        stem_sym = Path(cand_fp).stem
+                        imported_symbol_to_file[stem_sym] = cand_fp
+                        if cand_fp in file_node_by_path:
+                            add_edge(
+                                src_file_node.stable_id,
+                                file_node_by_path[cand_fp].stable_id,
+                                "imports",
+                                label="imports",
+                                file_path=fp,
+                                start_line=imp.line,
+                                end_line=imp.line,
+                                extraction_method=ext.extraction_method,
+                            )
+                continue
             target_fp = _resolve_import_to_repo_file(
                 source_file=fp,
                 import_mod=imp.module,
@@ -666,22 +728,30 @@ def build_architecture_graph(
             for inst_name in cls.instantiations:
                 if inst_name in db_node_by_name and not cls.is_db_model:
                     add_edge(src_file_node.stable_id, db_node_by_name[inst_name].stable_id, "uses_model", label="instantiates", file_path=fp, start_line=cls.start_line, end_line=cls.end_line, extraction_method=ext.extraction_method)
+                    add_edge(cls_node.stable_id, db_node_by_name[inst_name].stable_id, "uses_model", label="instantiates", file_path=fp, start_line=cls.start_line, end_line=cls.end_line, extraction_method=ext.extraction_method)
                 elif inst_name in symbol_node_by_name and symbol_node_by_name[inst_name].file_path != fp:
-                    add_edge(
-                        src_file_node.stable_id,
-                        file_node_by_path[symbol_node_by_name[inst_name].file_path].stable_id,
-                        "calls",
-                        label=f"calls {inst_name}",
-                        file_path=fp,
-                        start_line=cls.start_line,
-                        end_line=cls.end_line,
-                        extraction_method=ext.extraction_method,
-                    )
+                    tgt_sym = symbol_node_by_name[inst_name]
+                    add_edge(cls_node.stable_id, tgt_sym.stable_id, "calls", label=f"calls {inst_name}", file_path=fp, start_line=cls.start_line, end_line=cls.end_line, extraction_method=ext.extraction_method)
+                    if tgt_sym.file_path in file_node_by_path:
+                        add_edge(
+                            src_file_node.stable_id,
+                            file_node_by_path[tgt_sym.file_path].stable_id,
+                            "calls",
+                            label=f"calls {inst_name}",
+                            file_path=fp,
+                            start_line=cls.start_line,
+                            end_line=cls.end_line,
+                            extraction_method=ext.extraction_method,
+                        )
             for ref in cls.referenced_names:
+                if ref.lower() in db_node_by_name and not cls.is_db_model:
+                    add_edge(src_file_node.stable_id, db_node_by_name[ref.lower()].stable_id, "uses_model", label=f"uses {ref}", file_path=fp, start_line=cls.start_line, end_line=cls.end_line, extraction_method=ext.extraction_method)
+                    add_edge(cls_node.stable_id, db_node_by_name[ref.lower()].stable_id, "uses_model", label=f"uses {ref}", file_path=fp, start_line=cls.start_line, end_line=cls.end_line, extraction_method=ext.extraction_method)
                 if ref in imported_symbol_to_file and imported_symbol_to_file[ref] in file_node_by_path and imported_symbol_to_file[ref] != fp:
+                    tgt_fp = imported_symbol_to_file[ref]
                     add_edge(
                         src_file_node.stable_id,
-                        file_node_by_path[imported_symbol_to_file[ref]].stable_id,
+                        file_node_by_path[tgt_fp].stable_id,
                         "calls",
                         label=f"uses {ref}",
                         file_path=fp,
@@ -689,6 +759,17 @@ def build_architecture_graph(
                         end_line=cls.end_line,
                         extraction_method=ext.extraction_method,
                     )
+                    if ref in symbol_node_by_name and symbol_node_by_name[ref].file_path == tgt_fp:
+                        add_edge(
+                            cls_node.stable_id,
+                            symbol_node_by_name[ref].stable_id,
+                            "calls",
+                            label=f"uses {ref}",
+                            file_path=fp,
+                            start_line=cls.start_line,
+                            end_line=cls.end_line,
+                            extraction_method=ext.extraction_method,
+                        )
 
         # DB model foreign keys & relationships
         for ent in ext.db_entities:
@@ -740,10 +821,14 @@ def build_architecture_graph(
         # Static route -> handler/service/DB/auth connections
         for route in ext.routes:
             r_id = make_stable_id("api_endpoint", fp, f"{route.method}:{route.path}:{route.handler_name}")
-            # Verified route -> handler function inside same file
+            # Verified route -> handler function or controller class inside same file
             handler_fn_id = make_stable_id("function", fp, route.handler_name)
             if handler_fn_id in nodes_by_id:
                 add_edge(r_id, handler_fn_id, "routes_to", label="handled by", file_path=fp, start_line=route.start_line, end_line=route.end_line, extraction_method=ext.extraction_method)
+            elif route.router_var:
+                ctrl_cls_id = make_stable_id("class", fp, route.router_var)
+                if ctrl_cls_id in nodes_by_id:
+                    add_edge(r_id, ctrl_cls_id, "routes_to", label=f"{route.handler_name}()", file_path=fp, start_line=route.start_line, end_line=route.end_line, extraction_method=ext.extraction_method)
 
             for auth_sym in route.auth_dependencies:
                 if auth_sym in auth_node_by_name:
@@ -846,8 +931,19 @@ def build_architecture_graph(
         apis = [m.name for m in members if m.node_type == "api_endpoint"]
         db_models = [m.name for m in members if m.node_type == "database_entity"]
         classes: list[str] = []
+        methods: list[str] = []
+        fields: list[str] = []
+        stereotypes: list[str] = []
         for m in members:
             classes.extend(m.attributes.get("classes") or [])
+            methods.extend(m.attributes.get("methods") or [])
+            fields.extend(m.attributes.get("fields") or [])
+            if m.attributes.get("stereotype"):
+                stereotypes.append(str(m.attributes["stereotype"]))
+            for col in (m.attributes.get("columns") or [])[:5]:
+                if isinstance(col, dict) and col.get("name"):
+                    pk_tag = " PK" if col.get("primary_key") else ""
+                    fields.append(f"{col['name']}: {col.get('type', 'any')}{pk_tag}")
 
         resp_parts: list[str] = [f"{clayer} component"]
         if apis:
@@ -881,7 +977,10 @@ def build_architecture_graph(
                     "member_node_ids": member_ids,
                     "apis": apis[:20],
                     "db_entities": db_models[:20],
-                    "classes": classes[:20],
+                    "classes": list(dict.fromkeys(classes))[:20],
+                    "methods": list(dict.fromkeys(methods))[:15],
+                    "fields": list(dict.fromkeys(fields))[:12],
+                    "stereotype": stereotypes[0] if stereotypes else None,
                 },
             )
         )
@@ -891,7 +990,7 @@ def build_architecture_graph(
 
     # Aggregate verified/inferred inter-component relationships
     edge_agg: dict[tuple[str, str, str], dict[str, Any]] = {}
-    _PRIORITY_EDGE_TYPES = {"routes_to", "initializes", "publishes_to", "consumes_from", "reads_from", "writes_to", "uses_model", "calls", "depends_on", "imports"}
+    _PRIORITY_EDGE_TYPES = {"routes_to", "initializes", "publishes_to", "consumes_from", "reads_from", "writes_to", "uses_model", "calls", "depends_on", "inherits", "imports"}
     for e in list(edges_by_id.values()):
         if e.edge_type not in _PRIORITY_EDGE_TYPES:
             continue

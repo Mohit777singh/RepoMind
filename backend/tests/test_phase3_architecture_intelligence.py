@@ -916,3 +916,127 @@ def test_phase3_verified_vs_inferred_provenance_distinction():
     assert api_diag.is_valid is True
     assert "-.->" in api_diag.mermaid_code  # Inferred delegation must render dashed!
     assert "-->" in api_diag.mermaid_code   # Verified route->handler must render solid!
+
+
+def test_phase3_java_springboot_lld_extraction_and_diagrams():
+    java_files = {
+        "src/main/java/com/acme/Application.java": (
+            "package com.acme;\n"
+            "import org.springframework.boot.SpringApplication;\n"
+            "import org.springframework.boot.autoconfigure.SpringBootApplication;\n"
+            "@SpringBootApplication\n"
+            "public class Application {\n"
+            "    public static void main(String[] args) {\n"
+            "        SpringApplication.run(Application.class, args);\n"
+            "    }\n"
+            "}\n"
+        ),
+        "src/main/java/com/acme/model/Customer.java": (
+            "package com.acme.model;\n"
+            "import jakarta.persistence.*;\n"
+            "@Entity\n"
+            "@Table(name=\"customers\")\n"
+            "public class Customer {\n"
+            "    @Id\n"
+            "    private Long id;\n"
+            "    private String email;\n"
+            "}\n"
+        ),
+        "src/main/java/com/acme/model/Order.java": (
+            "package com.acme.model;\n"
+            "import jakarta.persistence.*;\n"
+            "@Entity\n"
+            "@Table(name=\"orders\")\n"
+            "public class Order {\n"
+            "    @Id\n"
+            "    private Long id;\n"
+            "    @ManyToOne\n"
+            "    @JoinColumn(name=\"customer_id\")\n"
+            "    private Customer customer;\n"
+            "}\n"
+        ),
+        "src/main/java/com/acme/repository/OrderRepository.java": (
+            "package com.acme.repository;\n"
+            "import com.acme.model.Order;\n"
+            "import org.springframework.data.jpa.repository.JpaRepository;\n"
+            "import org.springframework.stereotype.Repository;\n"
+            "@Repository\n"
+            "public interface OrderRepository extends JpaRepository<Order, Long> {\n"
+            "    Order findByStatus(String status);\n"
+            "}\n"
+        ),
+        "src/main/java/com/acme/service/OrderService.java": (
+            "package com.acme.service;\n"
+            "import com.acme.model.Order;\n"
+            "import java.util.List;\n"
+            "public interface OrderService {\n"
+            "    Order createOrder(Long customerId);\n"
+            "    List<Order> listOrders();\n"
+            "}\n"
+        ),
+        "src/main/java/com/acme/service/OrderServiceImpl.java": (
+            "package com.acme.service;\n"
+            "import com.acme.model.Order;\n"
+            "import com.acme.repository.OrderRepository;\n"
+            "import org.springframework.beans.factory.annotation.Autowired;\n"
+            "import org.springframework.stereotype.Service;\n"
+            "import java.util.List;\n"
+            "@Service\n"
+            "public class OrderServiceImpl implements OrderService {\n"
+            "    @Autowired\n"
+            "    private OrderRepository orderRepository;\n"
+            "    public Order createOrder(Long customerId) {\n"
+            "        return orderRepository.save(new Order());\n"
+            "    }\n"
+            "    public List<Order> listOrders() {\n"
+            "        return orderRepository.findAll();\n"
+            "    }\n"
+            "}\n"
+        ),
+        "src/main/java/com/acme/controller/OrderController.java": (
+            "package com.acme.controller;\n"
+            "import com.acme.model.Order;\n"
+            "import com.acme.service.OrderService;\n"
+            "import org.springframework.web.bind.annotation.*;\n"
+            "import java.util.List;\n"
+            "@RestController\n"
+            "@RequestMapping(\"/api/orders\")\n"
+            "public class OrderController {\n"
+            "    private final OrderService orderService;\n"
+            "    public OrderController(OrderService orderService) { this.orderService = orderService; }\n"
+            "    @GetMapping\n"
+            "    public List<Order> list() { return orderService.listOrders(); }\n"
+            "    @PostMapping\n"
+            "    public Order create(@RequestBody Order order) { return orderService.createOrder(1L); }\n"
+            "}\n"
+        ),
+    }
+    extractions = [extract_file_architecture(p, c) for p, c in java_files.items()]
+    graph = build_architecture_graph(extractions)
+
+    assert any(n.node_type == "api_endpoint" and n.name == "GET /api/orders" for n in graph.nodes)
+    assert any(n.node_type == "database_entity" and n.name == "Order" for n in graph.nodes)
+    assert any(e.edge_type == "inherits" for e in graph.edges)
+    assert any(e.edge_type == "db_relation" for e in graph.edges)
+
+    diags = generate_diagram_collection(graph, "acme/springboot-app")
+    lld = next(d for d in diags if d.diagram_type == "application_flowchart")
+    assert lld.is_valid is True
+    assert "OrderController" in lld.mermaid_code
+    assert "OrderServiceImpl" in lld.mermaid_code
+    assert "OrderRepository" in lld.mermaid_code
+    assert "classDef layerService" in lld.mermaid_code
+
+    cls_diag = next(d for d in diags if d.diagram_type == "class_diagram")
+    assert cls_diag.is_valid is True
+    assert "OrderService <|.. OrderServiceImpl" in cls_diag.mermaid_code
+    assert "<<interface>>" in cls_diag.mermaid_code
+    assert "<<entity>>" in cls_diag.mermaid_code
+
+    er_diag = next(d for d in diags if d.diagram_type == "database_er")
+    assert er_diag.is_valid is True
+    assert "customers ||--o{ orders" in er_diag.mermaid_code
+
+    seq_diag = next(d for d in diags if d.diagram_type == "sequence")
+    assert seq_diag.is_valid is True
+    assert "autonumber" in seq_diag.mermaid_code

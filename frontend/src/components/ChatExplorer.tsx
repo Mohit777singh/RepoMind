@@ -274,17 +274,26 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
   ];
 
   return (
-    <div className="chat-layout-container" style={{ display: "flex", height: "calc(100vh - 4.5rem)", gap: "1px", backgroundColor: "var(--border-color)", overflow: "hidden" }}>
+    <div
+      className="chat-layout-container"
+      style={{
+        display: "flex",
+        height: "calc(100vh - 15rem)",
+        minHeight: "560px",
+        gap: "1.15rem",
+        overflow: "hidden",
+      }}
+    >
       {/* Sidebar: Conversation History List */}
       <div
-        className="chat-history-sidebar"
+        className="chat-history-sidebar lisso-card"
         style={{
-          width: "320px",
-          minWidth: "280px",
-          backgroundColor: "var(--bg-secondary)",
+          width: "310px",
+          minWidth: "260px",
+          padding: 0,
           display: "flex",
           flexDirection: "column",
-          borderRight: "1px solid var(--border-color)",
+          overflow: "hidden",
         }}
       >
         {/* Sidebar Header */}
@@ -473,44 +482,44 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
 
       {/* Main Chat Interface */}
       <div
-        className="chat-main-area"
+        className="chat-main-area lisso-card"
         style={{
           flex: 1,
+          padding: 0,
           display: "flex",
           flexDirection: "column",
-          backgroundColor: "var(--bg-primary)",
           overflow: "hidden",
         }}
       >
         {/* Main Chat Header */}
         <div
           style={{
-            padding: "0.75rem 1.25rem",
-            borderBottom: "1px solid var(--border-color)",
+            padding: "0.9rem 1.35rem",
+            borderBottom: "1px solid var(--border-subtle)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            backgroundColor: "var(--bg-secondary)",
+            backgroundColor: "#FAF6F4",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
-            <div style={{ width: "28px", height: "28px", borderRadius: "50%", backgroundColor: "rgba(99, 102, 241, 0.15)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--accent-primary)", flexShrink: 0 }}>
+            <div style={{ width: "32px", height: "32px", borderRadius: "10px", backgroundColor: "var(--accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--accent-primary-hover)", flexShrink: 0 }}>
               <Bot size={16} />
             </div>
             <div style={{ minWidth: 0 }}>
-              <h2 style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--text-primary)", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              <h2 style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text-primary)", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {activeConversation?.title || "AI Code Assistant"}
               </h2>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.725rem", color: "var(--text-muted)", marginTop: "2px" }}>
                 {activeConversation?.repository_name ? (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: "3px", color: "var(--accent-primary)" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "3px", color: "var(--accent-primary-hover)", fontWeight: 600 }}>
                     <FolderGit2 size={11} /> {activeConversation.repository_name}
                   </span>
                 ) : (
                   <span>Cross-repository knowledge</span>
                 )}
                 <span>•</span>
-                <span>Gemini Primary / Ollama Fallback • RAG Grounded</span>
+                <span>Repository-Grounded AI Assistant</span>
               </div>
             </div>
           </div>
@@ -614,42 +623,40 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
                   { label: string; color: string; bg: string; border: string }
                 > = {
                   ai_answer: {
-                    label: meta?.provider_used
-                      ? `AI Grounded Answer (${meta.provider_used})`
-                      : "AI Grounded Answer",
-                    color: "var(--success-color)",
-                    bg: "rgba(16, 185, 129, 0.08)",
-                    border: "rgba(16, 185, 129, 0.35)",
+                    label: "AI Grounded Answer",
+                    color: "var(--success-text)",
+                    bg: "var(--success-bg)",
+                    border: "var(--success-border)",
                   },
                   partial_answer: {
                     label: "Partial Evidence Answer",
-                    color: "#f59e0b",
-                    bg: "rgba(245, 158, 11, 0.1)",
-                    border: "rgba(245, 158, 11, 0.4)",
+                    color: "var(--warning-text)",
+                    bg: "var(--warning-bg)",
+                    border: "var(--warning-border)",
                   },
                   contradictory_evidence: {
                     label: "Contradictory Evidence Detected",
-                    color: "#f59e0b",
-                    bg: "rgba(245, 158, 11, 0.1)",
-                    border: "rgba(245, 158, 11, 0.4)",
+                    color: "var(--warning-text)",
+                    bg: "var(--warning-bg)",
+                    border: "var(--warning-border)",
                   },
                   retrieval_only: {
-                    label: "Retrieval-Only Fallback (AI Unavailable)",
-                    color: "#f59e0b",
-                    bg: "rgba(245, 158, 11, 0.1)",
-                    border: "rgba(245, 158, 11, 0.4)",
+                    label: "Code References Only (AI Unavailable)",
+                    color: "var(--warning-text)",
+                    bg: "var(--warning-bg)",
+                    border: "var(--warning-border)",
                   },
                   insufficient_evidence: {
                     label: "Insufficient Code Evidence",
                     color: "var(--text-muted)",
-                    bg: "rgba(148, 163, 184, 0.1)",
+                    bg: "#FAF6F4",
                     border: "var(--border-color)",
                   },
                   provider_unavailable: {
-                    label: "Provider Unavailable",
-                    color: "var(--error-color)",
-                    bg: "rgba(239, 68, 68, 0.08)",
-                    border: "rgba(239, 68, 68, 0.4)",
+                    label: "AI Service Unavailable",
+                    color: "var(--danger-text)",
+                    bg: "var(--danger-bg)",
+                    border: "var(--danger-border)",
                   },
                 };
                 const badge = !isUser ? modeBadgeConfig[responseMode] || modeBadgeConfig.ai_answer : null;
@@ -809,7 +816,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({
                                     </div>
 
                                     {cite.snippet && (
-                                      <pre style={{ margin: 0, padding: "4px 6px", backgroundColor: "rgba(0, 0, 0, 0.3)", borderRadius: "3px", fontSize: "0.725rem", fontFamily: "var(--font-mono)", color: "var(--text-secondary)", overflowX: "auto" }}>
+                                      <pre style={{ margin: 0, padding: "0.55rem 0.7rem", backgroundColor: "#231916", borderRadius: "6px", fontSize: "0.725rem", fontFamily: "var(--font-mono)", color: "#F5ECE9", overflowX: "auto" }}>
                                         {cite.snippet}
                                       </pre>
                                     )}

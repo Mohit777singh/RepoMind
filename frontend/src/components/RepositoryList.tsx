@@ -1,6 +1,4 @@
 import React, { useEffect, useState } from "react";
-import { apiIndexRepoCode } from "../api";
-import { CodeIndexStatus, Repository } from "../types";
 import {
   ArrowRight,
   CheckCircle2,
@@ -18,6 +16,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { apiIndexRepoCode } from "../api";
+import { CodeIndexStatus, Repository } from "../types";
 
 interface RepositoryListProps {
   repositories: Repository[];
@@ -30,30 +30,30 @@ interface RepositoryListProps {
 }
 
 const getLanguageColor = (lang: string | null): string => {
-  if (!lang) return "#94a3b8";
+  if (!lang) return "#847772";
   switch (lang.toLowerCase()) {
     case "python":
       return "#3572A5";
     case "typescript":
-      return "#3178c6";
+      return "#3178C6";
     case "javascript":
-      return "#f1e05a";
+      return "#D4A72C";
     case "rust":
-      return "#dea584";
+      return "#B76E51";
     case "go":
       return "#00ADD8";
     case "java":
-      return "#b07219";
+      return "#B07219";
     case "c++":
     case "cpp":
-      return "#f34b7d";
+      return "#C84B6E";
     case "c#":
     case "csharp":
-      return "#178600";
+      return "#1F8A5B";
     case "ruby":
-      return "#701516";
+      return "#8A2B2B";
     default:
-      return "#6366f1";
+      return "#E19B38";
   }
 };
 
@@ -73,7 +73,6 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
   const [onboardingInput, setOnboardingInput] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
 
-  // Initialize code indexing status directly from repository response (avoids N+1 sequential requests)
   useEffect(() => {
     if (repositories.length === 0) return;
     const initialMap: Record<number, CodeIndexStatus> = {};
@@ -174,7 +173,6 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
     }
   };
 
-  // Real calculated totals from actual loaded repositories
   const totalIssuesTracked = repositories.reduce(
     (acc, r) => acc + (r.stored_issues_count ?? r.open_issues_count ?? 0),
     0
@@ -182,83 +180,39 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
 
   return (
     <div>
-      {/* ====================================================================
-          1. FIRST-TIME USER EXPERIENCE: INTENTIONAL ONBOARDING WORKSPACE
-          ==================================================================== */}
-      {isFirstTimeUser && (
-        <div style={{ maxWidth: "860px", margin: "1rem auto 2.5rem auto" }}>
-          {/* Welcome Header */}
-          <div style={{ textAlign: "center", marginBottom: "2rem" }}>
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.4rem",
-                padding: "4px 10px",
-                borderRadius: "var(--radius-full)",
-                backgroundColor: "rgba(99, 102, 241, 0.12)",
-                border: "1px solid rgba(99, 102, 241, 0.3)",
-                color: "#a5b4fc",
-                fontSize: "0.775rem",
-                fontWeight: 600,
-                marginBottom: "1rem",
-              }}
-            >
+      {isFirstTimeUser ? (
+        <div style={{ maxWidth: "880px", margin: "1.25rem auto 2.5rem auto" }}>
+          <div style={{ textAlign: "center", marginBottom: "2.25rem" }}>
+            <span className="badge badge-amber" style={{ marginBottom: "1rem" }}>
               <Sparkles size={13} />
-              <span>AI-Powered GitHub Intelligence</span>
-            </div>
+              <span>AI-Powered Repository Intelligence</span>
+            </span>
 
-            <h1 style={{ fontSize: "2.1rem", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.25, color: "var(--text-primary)" }}>
+            <h1 style={{ fontFamily: "var(--font-display)", fontSize: "clamp(1.85rem, 3vw, 2.4rem)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.2, color: "var(--text-primary)" }}>
               Connect your first GitHub repository
             </h1>
 
-            <p style={{ color: "var(--text-secondary)", fontSize: "0.95rem", marginTop: "0.6rem", maxWidth: "620px", margin: "0.6rem auto 0 auto", lineHeight: 1.6 }}>
-              RepoMind synchronizes open-source issues, isolates stack traces, generates automated root-cause hypotheses, and inspects pull request code diffs.
+            <p style={{ color: "var(--text-secondary)", fontSize: "0.96rem", margin: "0.75rem auto 0 auto", maxWidth: "600px", lineHeight: 1.6 }}>
+              RepoMind synchronizes GitHub issues and pull requests, isolates stack traces, builds architecture graphs, and generates grounded root-cause analyses.
             </p>
           </div>
 
-          {/* Primary Ingestion Form Card */}
-          <div
-            className="card"
-            style={{
-              padding: "2rem",
-              backgroundColor: "var(--bg-card)",
-              border: "1px solid var(--border-color)",
-              boxShadow: "var(--shadow-lg), 0 0 32px -4px rgba(99, 102, 241, 0.15)",
-              borderRadius: "var(--radius-lg)",
-              marginBottom: "2rem",
-            }}
-          >
+          <div className="lisso-card" style={{ padding: "2rem", marginBottom: "2rem" }}>
             <form onSubmit={handleOnboardingSubmit}>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  color: "var(--text-primary)",
-                  marginBottom: "0.6rem",
-                }}
-              >
+              <label className="form-label" style={{ fontSize: "0.86rem", color: "var(--text-primary)", marginBottom: "0.65rem" }}>
                 GitHub Repository URL or Identifier
               </label>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: "0.5rem",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                }}
-              >
+              <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
                 <div style={{ position: "relative", flex: 1, minWidth: "260px" }}>
                   <input
                     type="text"
                     className="form-input"
                     style={{
                       paddingLeft: "2.5rem",
-                      paddingRight: "1rem",
-                      height: "44px",
+                      height: "46px",
                       fontSize: "0.925rem",
+                      borderRadius: "var(--radius-full)",
                     }}
                     placeholder="e.g. pallets/flask or https://github.com/pallets/flask"
                     value={onboardingInput}
@@ -279,31 +233,21 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{
-                    height: "44px",
-                    padding: "0 1.25rem",
-                    fontSize: "0.9rem",
-                    fontWeight: 600,
-                  }}
-                >
-                  <span>Connect & Analyze</span>
+                <button type="submit" className="btn btn-primary btn-lg" style={{ height: "46px", padding: "0 1.45rem" }}>
+                  <span>Connect &amp; Analyze</span>
                   <ArrowRight size={15} />
                 </button>
               </div>
 
               {inputError && (
-                <p style={{ color: "#f87171", fontSize: "0.8rem", marginTop: "0.5rem" }}>
+                <p style={{ color: "var(--danger-text)", fontSize: "0.8rem", marginTop: "0.55rem" }}>
                   {inputError}
                 </p>
               )}
 
-              {/* Verified Real Example Chips */}
               <div style={{ marginTop: "1.25rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "0.775rem", color: "var(--text-muted)" }}>
-                  Try real example projects:
+                <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                  Try example projects:
                 </span>
                 {[
                   { name: "pallets/flask", desc: "Python Web Framework" },
@@ -313,31 +257,11 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                   <button
                     key={ex.name}
                     type="button"
+                    className="btn btn-secondary btn-sm"
                     onClick={() => handleSelectExample(ex.name)}
-                    style={{
-                      fontSize: "0.75rem",
-                      padding: "3px 9px",
-                      borderRadius: "var(--radius-full)",
-                      backgroundColor: "rgba(255, 255, 255, 0.04)",
-                      border: "1px solid var(--border-color)",
-                      color: "var(--text-secondary)",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.35rem",
-                      transition: "all var(--transition-fast)",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.color = "var(--accent-primary)";
-                      e.currentTarget.style.borderColor = "var(--accent-primary)";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.color = "var(--text-secondary)";
-                      e.currentTarget.style.borderColor = "var(--border-color)";
-                    }}
                     title={`Click to analyze ${ex.name} (${ex.desc})`}
                   >
-                    <FolderGit2 size={12} color="#818cf8" />
+                    <FolderGit2 size={12} color="var(--accent-primary-hover)" />
                     <span>{ex.name}</span>
                   </button>
                 ))}
@@ -345,7 +269,6 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
             </form>
           </div>
 
-          {/* 3-Step Workflow Preview */}
           <div
             style={{
               display: "grid",
@@ -353,114 +276,74 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
               gap: "1.25rem",
             }}
           >
-            <div className="card" style={{ padding: "1.25rem" }}>
-              <div
-                style={{
-                  width: "30px",
-                  height: "30px",
-                  borderRadius: "var(--radius-sm)",
-                  backgroundColor: "rgba(99, 102, 241, 0.15)",
-                  color: "#818cf8",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 700,
-                  fontSize: "0.85rem",
-                  marginBottom: "0.75rem",
-                }}
-              >
-                1
+            {[
+              {
+                num: "1",
+                title: "Connect Repository",
+                desc: "Provide any public repository in owner/repo or GitHub URL format with duplicate-safe validation.",
+              },
+              {
+                num: "2",
+                title: "Ingest Issues & PRs",
+                desc: "Background worker retrieves issues, comments, labels, commits, and pull request diffs via GitHub API.",
+              },
+              {
+                num: "3",
+                title: "AI Triage & Architecture",
+                desc: "Diagnose root causes, generate verified patches, map dependencies, and inspect diffs side-by-side.",
+              },
+            ].map((step) => (
+              <div key={step.num} className="lisso-card" style={{ padding: "1.4rem" }}>
+                <div
+                  style={{
+                    width: "32px",
+                    height: "32px",
+                    borderRadius: "10px",
+                    backgroundColor: "var(--accent-soft)",
+                    color: "#9A5F0D",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: 800,
+                    fontSize: "0.85rem",
+                    marginBottom: "0.8rem",
+                  }}
+                >
+                  {step.num}
+                </div>
+                <h4 style={{ fontSize: "0.96rem", fontWeight: 700, color: "var(--text-primary)" }}>
+                  {step.title}
+                </h4>
+                <p style={{ fontSize: "0.83rem", color: "var(--text-secondary)", marginTop: "0.4rem", lineHeight: 1.55 }}>
+                  {step.desc}
+                </p>
               </div>
-              <h4 style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text-primary)" }}>
-                Connect Repository
-              </h4>
-              <p style={{ fontSize: "0.825rem", color: "var(--text-secondary)", marginTop: "0.35rem", lineHeight: 1.5 }}>
-                Provide any public repository. Normalized into owner/repo coordinates with duplicate-safe validation.
-              </p>
-            </div>
-
-            <div className="card" style={{ padding: "1.25rem" }}>
-              <div
-                style={{
-                  width: "30px",
-                  height: "30px",
-                  borderRadius: "var(--radius-sm)",
-                  backgroundColor: "rgba(6, 182, 212, 0.15)",
-                  color: "#06b6d4",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 700,
-                  fontSize: "0.85rem",
-                  marginBottom: "0.75rem",
-                }}
-              >
-                2
-              </div>
-              <h4 style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text-primary)" }}>
-                Ingest Issues & PRs
-              </h4>
-              <p style={{ fontSize: "0.825rem", color: "var(--text-secondary)", marginTop: "0.35rem", lineHeight: 1.5 }}>
-                Asynchronous background worker retrieves issues, comments, labels, and pull request changesets via GitHub REST API.
-              </p>
-            </div>
-
-            <div className="card" style={{ padding: "1.25rem" }}>
-              <div
-                style={{
-                  width: "30px",
-                  height: "30px",
-                  borderRadius: "var(--radius-sm)",
-                  backgroundColor: "rgba(16, 185, 129, 0.15)",
-                  color: "#10b981",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 700,
-                  fontSize: "0.85rem",
-                  marginBottom: "0.75rem",
-                }}
-              >
-                3
-              </div>
-              <h4 style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text-primary)" }}>
-                AI Triage & Diffs
-              </h4>
-              <p style={{ fontSize: "0.825rem", color: "var(--text-secondary)", marginTop: "0.35rem", lineHeight: 1.5 }}>
-                Diagnose root causes, isolate stack traces, generate regression tests, and review side-by-side diffs.
-              </p>
-            </div>
+            ))}
           </div>
 
-          {/* Authentication & Privacy Note */}
           <div
             style={{
               marginTop: "1.5rem",
-              padding: "0.75rem 1rem",
-              borderRadius: "var(--radius-sm)",
-              backgroundColor: "rgba(255, 255, 255, 0.02)",
+              padding: "0.85rem 1.1rem",
+              borderRadius: "var(--radius-md)",
+              backgroundColor: "rgba(255, 255, 255, 0.72)",
               border: "1px solid var(--border-subtle)",
               display: "flex",
               alignItems: "center",
-              gap: "0.5rem",
-              fontSize: "0.775rem",
-              color: "var(--text-muted)",
+              gap: "0.55rem",
+              fontSize: "0.78rem",
+              color: "var(--text-secondary)",
             }}
           >
-            <Shield size={14} color="#10b981" style={{ flexShrink: 0 }} />
+            <Shield size={14} color="var(--success)" style={{ flexShrink: 0 }} />
             <span>
-              Public repositories do not require GitHub authentication. User credentials & ingested jobs are isolated in PostgreSQL.
+              Public repositories do not require a GitHub token. All workspace records remain isolated to your account.
             </span>
           </div>
         </div>
-      )}
-
-      {/* ====================================================================
-          2. RETURNING USER EXPERIENCE: COMPACT DEVELOPER WORKSPACE
-          ==================================================================== */}
-      {!isFirstTimeUser && (
+      ) : (
         <div>
-          {/* Compact Action Bar & Telemetry Strip */}
+          {/* Workspace Header */}
           <div
             style={{
               display: "flex",
@@ -468,55 +351,41 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
               justifyContent: "space-between",
               flexWrap: "wrap",
               gap: "1rem",
-              marginBottom: "1.25rem",
-              paddingBottom: "1.25rem",
-              borderBottom: "1px solid var(--border-subtle)",
+              marginBottom: "1.75rem",
             }}
           >
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-                <h1 style={{ fontSize: "1.45rem", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                <h1 style={{ fontFamily: "var(--font-display)", fontSize: "1.65rem", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.03em" }}>
                   Repositories
                 </h1>
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    fontFamily: "var(--font-mono)",
-                    backgroundColor: "rgba(99, 102, 241, 0.15)",
-                    color: "#a5b4fc",
-                    padding: "2px 8px",
-                    borderRadius: "var(--radius-full)",
-                    border: "1px solid rgba(99, 102, 241, 0.3)",
-                  }}
-                >
-                  {repositories.length}
-                </span>
+                <span className="badge badge-amber">{repositories.length}</span>
               </div>
-              <p style={{ color: "var(--text-secondary)", fontSize: "0.825rem", marginTop: "0.15rem" }}>
-                Select a project to enter the 3-panel issue triage and PR diff workspace
+              <p style={{ color: "var(--text-secondary)", fontSize: "0.88rem", marginTop: "0.25rem" }}>
+                Select a repository to explore issues, pull request diffs, and code intelligence.
               </p>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-              {/* Search Filter */}
-              <div style={{ position: "relative", minWidth: "240px" }}>
+              <div style={{ position: "relative", minWidth: "250px" }}>
                 <input
                   type="text"
                   className="form-input"
                   style={{
-                    paddingLeft: "2.25rem",
-                    paddingRight: searchTerm ? "2rem" : "0.75rem",
+                    paddingLeft: "2.35rem",
+                    paddingRight: searchTerm ? "2.1rem" : "0.95rem",
+                    borderRadius: "var(--radius-full)",
+                    background: "#FFFFFF",
                   }}
                   placeholder="Filter repositories..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
                 <Search
-                  size={14}
+                  size={15}
                   style={{
                     position: "absolute",
-                    left: "0.85rem",
+                    left: "0.9rem",
                     top: "50%",
                     transform: "translateY(-50%)",
                     color: "var(--text-muted)",
@@ -524,10 +393,11 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                 />
                 {searchTerm && (
                   <button
+                    type="button"
                     onClick={() => setSearchTerm("")}
                     style={{
                       position: "absolute",
-                      right: "0.6rem",
+                      right: "0.7rem",
                       top: "50%",
                       transform: "translateY(-50%)",
                       background: "none",
@@ -541,75 +411,80 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                 )}
               </div>
 
-              <button className="btn btn-primary btn-sm" onClick={onOpenAddRepo}>
+              <button className="btn btn-primary" onClick={onOpenAddRepo}>
                 <Plus size={15} />
                 <span>Add Repository</span>
               </button>
             </div>
           </div>
 
-          {/* Repository Summary */}
+          {/* Summary Strip */}
           <div
+            className="lisso-card"
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "1.25rem",
-              marginBottom: "1.5rem",
-              padding: "0.75rem 1rem",
-              backgroundColor: "var(--bg-card)",
-              borderRadius: "var(--radius-sm)",
-              border: "1px solid var(--border-subtle)",
+              gap: "1.5rem",
+              marginBottom: "1.75rem",
+              padding: "0.9rem 1.35rem",
               flexWrap: "wrap",
-              fontSize: "0.8rem",
+              fontSize: "0.84rem",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-              <span style={{ color: "var(--text-muted)" }}>Repositories</span>
-              <strong style={{ color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <span style={{ color: "var(--text-muted)" }}>Connected Repositories</span>
+              <strong style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}>
                 {repositories.length}
               </strong>
             </div>
 
-            <div style={{ width: "1px", height: "14px", backgroundColor: "var(--border-subtle)" }} />
+            <div style={{ width: "1px", height: "16px", backgroundColor: "var(--border-subtle)" }} />
 
-            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-              <span style={{ color: "var(--text-muted)" }}>Ingested issues</span>
-              <strong style={{ color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <span style={{ color: "var(--text-muted)" }}>Ingested Issues</span>
+              <strong style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}>
                 {totalIssuesTracked.toLocaleString()}
               </strong>
             </div>
+
+            <div style={{ width: "1px", height: "16px", backgroundColor: "var(--border-subtle)" }} />
+
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <span style={{ color: "var(--text-muted)" }}>Indexed for Search</span>
+              <strong style={{ color: "var(--success-text)", fontFamily: "var(--font-display)" }}>
+                {repositories.filter((r) => r.indexing_status === "ready").length} / {repositories.length}
+              </strong>
+            </div>
           </div>
-          {/* Loading Skeletons */}
+
           {loading && (
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(350px, 1fr))",
-                gap: "1.25rem",
+                gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))",
+                gap: "1.4rem",
               }}
             >
               {[1, 2, 3].map((n) => (
-                <div key={n} className="card" style={{ height: "190px", padding: "1.5rem" }}>
+                <div key={n} className="lisso-card" style={{ height: "210px" }}>
                   <div className="skeleton" style={{ width: "60%", height: "20px", marginBottom: "1rem" }} />
                   <div className="skeleton" style={{ width: "90%", height: "14px", marginBottom: "0.5rem" }} />
                   <div className="skeleton" style={{ width: "75%", height: "14px", marginBottom: "1.5rem" }} />
                   <div style={{ display: "flex", gap: "0.75rem" }}>
-                    <div className="skeleton" style={{ width: "70px", height: "20px" }} />
-                    <div className="skeleton" style={{ width: "60px", height: "20px" }} />
-                    <div className="skeleton" style={{ width: "80px", height: "20px" }} />
+                    <div className="skeleton" style={{ width: "70px", height: "22px" }} />
+                    <div className="skeleton" style={{ width: "60px", height: "22px" }} />
                   </div>
                 </div>
               ))}
             </div>
           )}
 
-          {/* No search results */}
           {!loading && repositories.length > 0 && filteredRepos.length === 0 && (
             <div className="empty-state">
               <Search size={36} className="empty-state-icon" />
               <h3 className="empty-state-title">No Repositories Found</h3>
               <p className="empty-state-desc">
-                No synchronized repositories match the filter "<strong>{searchTerm}</strong>".
+                No synchronized repositories match the filter &ldquo;<strong>{searchTerm}</strong>&rdquo;.
               </p>
               <button className="btn btn-secondary btn-sm" onClick={() => setSearchTerm("")}>
                 Clear Filter
@@ -617,13 +492,12 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
             </div>
           )}
 
-          {/* Repository Cards Grid */}
           {!loading && filteredRepos.length > 0 && (
             <div
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))",
-                gap: "1.25rem",
+                gap: "1.4rem",
               }}
             >
               {filteredRepos.map((repo) => {
@@ -633,58 +507,53 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                 return (
                   <div
                     key={repo.id}
-                    className="card card-hover"
+                    className="lisso-card lisso-card-interactive"
                     onClick={() => onSelectRepo(repo)}
                     style={{
                       cursor: "pointer",
                       display: "flex",
                       flexDirection: "column",
                       justifyContent: "space-between",
-                      padding: "1.35rem",
                     }}
                   >
                     <div>
-                      {/* Top Bar: Title & External Link */}
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "flex-start",
-                          justifyContent: "space-between",
-                          gap: "0.5rem",
-                          marginBottom: "0.5rem",
-                        }}
-                      >
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.5rem", marginBottom: "0.55rem" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", minWidth: 0 }}>
                           <div
                             style={{
-                              width: "28px",
-                              height: "28px",
-                              borderRadius: "var(--radius-xs)",
-                              backgroundColor: "rgba(255, 255, 255, 0.05)",
+                              width: "34px",
+                              height: "34px",
+                              borderRadius: "11px",
+                              backgroundColor: "#FAF6F4",
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
-                              color: "#818cf8",
+                              color: "var(--accent-primary-hover)",
                               flexShrink: 0,
                               border: "1px solid var(--border-subtle)",
                             }}
                           >
-                            <FolderGit2 size={15} />
+                            <FolderGit2 size={16} />
                           </div>
-                          <h3
-                            style={{
-                              fontSize: "1.05rem",
-                              fontWeight: 700,
-                              color: "var(--text-primary)",
-                              letterSpacing: "-0.015em",
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                            }}
-                            title={repo.full_name}
-                          >
-                            {repo.full_name}
-                          </h3>
+                          <div style={{ minWidth: 0 }}>
+                            <h3
+                              style={{
+                                fontFamily: "var(--font-display)",
+                                fontSize: "1.05rem",
+                                fontWeight: 700,
+                                color: "var(--text-primary)",
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                              }}
+                              title={repo.full_name}
+                            >
+                              {repo.name}
+                            </h3>
+                            <span style={{ fontSize: "0.74rem", color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
+                              {repo.full_name}
+                            </span>
+                          </div>
                         </div>
 
                         <a
@@ -693,50 +562,32 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}
                           title="Open on GitHub"
-                          style={{
-                            color: "var(--text-muted)",
-                            padding: "4px",
-                            borderRadius: "4px",
-                            display: "flex",
-                            alignItems: "center",
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.color = "var(--text-primary)")}
-                          onMouseLeave={(e) => (e.currentTarget.style.color = "var(--text-muted)")}
+                          className="nav-icon-btn"
+                          style={{ width: "30px", height: "30px" }}
                         >
-                          <ExternalLink size={15} />
+                          <ExternalLink size={13} />
                         </a>
                       </div>
 
-                      {/* Description */}
                       <p
                         style={{
                           color: "var(--text-secondary)",
-                          fontSize: "0.825rem",
-                          lineHeight: 1.5,
-                          margin: "0.4rem 0 1rem 0",
+                          fontSize: "0.84rem",
+                          lineHeight: 1.55,
+                          margin: "0.6rem 0 1.1rem 0",
                           display: "-webkit-box",
                           WebkitLineClamp: 2,
                           WebkitBoxOrient: "vertical",
                           overflow: "hidden",
-                          minHeight: "2.5rem",
+                          minHeight: "2.6rem",
                         }}
                       >
                         {repo.description || "No description provided on GitHub."}
                       </p>
 
-                      {/* Metadata Chips */}
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "0.875rem",
-                          flexWrap: "wrap",
-                          fontSize: "0.775rem",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
                         {repo.language && (
-                          <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
                             <span
                               style={{
                                 width: "8px",
@@ -746,107 +597,58 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                                 display: "inline-block",
                               }}
                             />
-                            <span style={{ fontWeight: 500 }}>{repo.language}</span>
+                            <span style={{ fontWeight: 600 }}>{repo.language}</span>
                           </span>
                         )}
 
-                        <span style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
-                          <Star size={12} color="#f59e0b" fill="#f59e0b" />
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+                          <Star size={12} color="#E19B38" fill="#E19B38" />
                           <span>{repo.stargazers_count.toLocaleString()}</span>
                         </span>
 
-                        <span style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
                           <GitFork size={12} color="var(--text-muted)" />
                           <span>{repo.forks_count.toLocaleString()}</span>
                         </span>
 
-                        <span
-                          className="badge badge-open"
-                          style={{ padding: "1px 6px", fontSize: "0.7rem", fontWeight: 600 }}
-                          title={
-                            repo.stored_open_issues_count !== undefined
-                              ? `${repo.stored_open_issues_count} open, ${repo.stored_closed_issues_count} closed issues`
-                              : undefined
-                          }
-                        >
+                        <span className="badge badge-open">
                           {(repo.stored_issues_count !== undefined ? repo.stored_issues_count : repo.open_issues_count).toLocaleString()} issues
                         </span>
 
                         {repo.stored_prs_count !== undefined && repo.stored_prs_count > 0 && (
-                          <span
-                            className="badge badge-label"
-                            style={{
-                              padding: "1px 6px",
-                              fontSize: "0.7rem",
-                              fontWeight: 600,
-                              backgroundColor: "rgba(139, 92, 246, 0.15)",
-                              color: "#c4b5fd",
-                              borderColor: "rgba(139, 92, 246, 0.3)",
-                            }}
-                            title={`${repo.stored_open_prs_count ?? 0} open, ${repo.stored_merged_prs_count ?? 0} merged, ${repo.stored_closed_prs_count ?? 0} closed PRs`}
-                          >
+                          <span className="badge badge-merged">
                             {repo.stored_prs_count.toLocaleString()} PRs
                           </span>
                         )}
 
                         {indexStatuses[repo.id]?.status === "ready" ? (
-                          <span
-                            className="badge badge-success"
-                            style={{
-                              padding: "1px 6px",
-                              fontSize: "0.7rem",
-                              fontWeight: 600,
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "0.25rem",
-                            }}
-                            title={`Indexed ${indexStatuses[repo.id]?.indexed_chunks || 0} code chunks across ${indexStatuses[repo.id]?.total_files || 0} source files`}
-                          >
+                          <span className="badge badge-open">
                             <CheckCircle2 size={10} />
                             <span>Indexed ({indexStatuses[repo.id]?.indexed_chunks || 0})</span>
                           </span>
                         ) : indexStatuses[repo.id]?.status === "indexing" || indexingIds.has(repo.id) ? (
-                          <span
-                            className="badge"
-                            style={{
-                              padding: "1px 6px",
-                              fontSize: "0.7rem",
-                              fontWeight: 600,
-                              backgroundColor: "rgba(99, 102, 241, 0.15)",
-                              color: "#818cf8",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "0.25rem",
-                            }}
-                          >
-                            <FileCode size={10} className="spinner" />
+                          <span className="badge badge-amber">
+                            <FileCode size={10} className="spin" />
                             <span>Indexing...</span>
                           </span>
                         ) : null}
                       </div>
                     </div>
 
-                    {/* Bottom Card Controls */}
                     <div
                       style={{
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
                         marginTop: "1.25rem",
-                        paddingTop: "0.85rem",
+                        paddingTop: "0.9rem",
                         borderTop: "1px solid var(--border-subtle)",
+                        gap: "0.5rem",
+                        flexWrap: "wrap",
                       }}
                     >
-                      <span
-                        style={{
-                          fontSize: "0.725rem",
-                          color: "var(--text-muted)",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "0.3rem",
-                        }}
-                      >
-                        <Clock size={11} />
+                      <span style={{ fontSize: "0.74rem", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "0.3rem" }}>
+                        <Clock size={12} />
                         <span>
                           {repo.last_synced_at
                             ? `Synced ${new Date(repo.last_synced_at).toLocaleDateString()}`
@@ -856,23 +658,12 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
 
                       <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
                         <button
+                          type="button"
                           className="btn btn-secondary btn-sm"
-                          title="Index repository source code for semantic search"
                           disabled={indexingIds.has(repo.id) || isSyncing}
                           onClick={(e) => handleIndexCode(repo, e)}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.3rem",
-                            fontSize: "0.75rem",
-                          }}
                         >
-                          <FileCode
-                            size={12}
-                            style={{
-                              color: indexStatuses[repo.id]?.status === "ready" ? "#34d399" : "#818cf8",
-                            }}
-                          />
+                          <FileCode size={12} />
                           <span>
                             {indexingIds.has(repo.id)
                               ? "Indexing..."
@@ -883,25 +674,21 @@ export const RepositoryList: React.FC<RepositoryListProps> = ({
                         </button>
 
                         <button
+                          type="button"
                           className="btn btn-secondary btn-sm"
-                          title="Re-synchronize latest GitHub issues & PRs"
                           disabled={isSyncing}
                           onClick={(e) => handleSync(repo, e)}
                         >
-                          <RefreshCw
-                            size={12}
-                            style={{
-                              animation: isSyncing ? "spin 1s linear infinite" : "none",
-                            }}
-                          />
+                          <RefreshCw size={12} className={isSyncing ? "spin" : ""} />
                           <span>Sync</span>
                         </button>
 
                         <button
+                          type="button"
                           className="btn btn-danger btn-sm"
                           title="Remove repository"
                           onClick={(e) => handleDelete(repo, e)}
-                          style={{ padding: "0.35rem 0.5rem" }}
+                          style={{ padding: "0.35rem 0.55rem" }}
                         >
                           <Trash2 size={13} />
                         </button>

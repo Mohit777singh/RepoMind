@@ -248,7 +248,7 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
 
   const renderUnifiedLine = (line: string, idx: number) => {
     let bg = "transparent";
-    let color = "var(--text-secondary)";
+    let color = "#E8DFDB";
 
     if (line.startsWith("+") && !line.startsWith("+++")) {
       color = "#34d399";
@@ -390,7 +390,7 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                       : left?.type === "empty"
                       ? "rgba(0, 0, 0, 0.15)"
                       : "transparent",
-                    color: isLeftDel ? "#fca5a5" : "var(--text-secondary)",
+                    color: isLeftDel ? "#fca5a5" : "#E8DFDB",
                     borderRight: "1px solid var(--border-color)",
                     overflow: "hidden",
                   }}
@@ -442,7 +442,7 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                       : right?.type === "empty"
                       ? "rgba(0, 0, 0, 0.15)"
                       : "transparent",
-                    color: isRightAdd ? "#6ee7b7" : "var(--text-secondary)",
+                    color: isRightAdd ? "#6ee7b7" : "#E8DFDB",
                     overflow: "hidden",
                   }}
                 >
@@ -551,7 +551,7 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
   const resolvedIssues = changes?.resolved_issues || [];
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="Pull Request Details and Diffs">
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
@@ -823,9 +823,9 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                 <div
                   style={{
                     marginBottom: "1.25rem",
-                    padding: "0.85rem 1.15rem",
-                    backgroundColor: "rgba(16, 185, 129, 0.1)",
-                    border: "1px solid rgba(16, 185, 129, 0.3)",
+                    padding: "0.9rem 1.15rem",
+                    backgroundColor: "var(--success-bg)",
+                    border: "1px solid var(--success-border)",
                     borderRadius: "var(--radius-md)",
                     display: "flex",
                     alignItems: "center",
@@ -834,10 +834,10 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                     gap: "0.75rem",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-                    <CheckCircle2 size={18} color="#34d399" />
-                    <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "#6ee7b7" }}>
-                      This PR addresses & resolves:
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                    <CheckCircle2 size={18} color="var(--success)" />
+                    <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--success-text)" }}>
+                      This PR addresses &amp; resolves:
                     </span>
                     <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
                       {resolvedIssues.map((ri) => (
@@ -845,17 +845,11 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                           key={ri.issue_number}
                           onClick={() => handleInspectIssue(ri)}
                           disabled={openingIssueNum === ri.issue_number}
-                          className="badge"
+                          className="badge badge-open"
                           style={{
-                            backgroundColor: "rgba(16, 185, 129, 0.25)",
-                            color: "#34d399",
-                            border: "1px solid rgba(16, 185, 129, 0.5)",
                             cursor: onSelectIssue ? "pointer" : "default",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.3rem",
                             fontSize: "0.78rem",
-                            padding: "3px 8px",
+                            padding: "4px 10px",
                           }}
                           title={`Click to view Issue #${ri.issue_number}`}
                         >
@@ -931,14 +925,14 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                           <div
                             onClick={() => toggleFileExpansion(file.id)}
                             style={{
-                              padding: "0.75rem 1rem",
-                              backgroundColor: "rgba(31, 41, 55, 0.4)",
+                              padding: "0.8rem 1rem",
+                              backgroundColor: "#FAF6F4",
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "space-between",
                               cursor: "pointer",
                               userSelect: "none",
-                              borderBottom: isExpanded ? "1px solid var(--border-color)" : "none",
+                              borderBottom: isExpanded ? "1px solid var(--border-subtle)" : "none",
                             }}
                           >
                             <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
@@ -993,7 +987,8 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                           {isExpanded && (
                             <div
                               style={{
-                                backgroundColor: "var(--bg-primary)",
+                                backgroundColor: "#231916",
+                                color: "#F5ECE9",
                                 maxHeight: "500px",
                                 overflowY: "auto",
                               }}
@@ -1052,8 +1047,8 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                 style={{
                   marginBottom: "1.5rem",
                   padding: "1.25rem",
-                  backgroundColor: "rgba(16, 185, 129, 0.08)",
-                  border: "1px solid rgba(16, 185, 129, 0.25)",
+                  backgroundColor: "var(--success-bg)",
+                  border: "1px solid var(--success-border)",
                   borderRadius: "var(--radius-md)",
                 }}
               >
@@ -1065,16 +1060,16 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                     marginBottom: "0.75rem",
                   }}
                 >
-                  <CheckCircle2 size={18} color="#34d399" />
+                  <CheckCircle2 size={18} color="var(--success)" />
                   <h4
                     style={{
                       fontSize: "0.95rem",
                       fontWeight: 700,
-                      color: "#6ee7b7",
+                      color: "var(--success-text)",
                       margin: 0,
                     }}
                   >
-                    Issues Resolved & Addressed by this PR
+                    Issues Resolved &amp; Addressed by this PR
                   </h4>
                 </div>
 
@@ -1244,10 +1239,6 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn-secondary btn-sm"
-                    style={{
-                      borderColor: "rgba(59, 130, 246, 0.4)",
-                      color: "#93c5fd",
-                    }}
                   >
                     <FileCode size={14} />
                     <span>View Raw Diff (.diff)</span>
@@ -1418,11 +1409,11 @@ export const PullRequestDetailModal: React.FC<PullRequestDetailModalProps> = ({
                           style={{
                             fontFamily: "var(--font-mono)",
                             fontSize: "0.78rem",
-                            backgroundColor: "var(--bg-primary)",
-                            padding: "2px 6px",
-                            borderRadius: "4px",
-                            border: "1px solid var(--border-color)",
-                            color: "#93c5fd",
+                            backgroundColor: "#FAF6F4",
+                            padding: "2px 8px",
+                            borderRadius: "6px",
+                            border: "1px solid var(--border-subtle)",
+                            color: "var(--text-primary)",
                           }}
                         >
                           {c.sha.slice(0, 7)}

@@ -649,3 +649,37 @@ export interface DiagramConversation {
   updated_at: string;
   messages: DiagramMessage[];
 }
+
+export interface DuplicateMatch {
+  issue_id: number;
+  issue_number: number;
+  title: string;
+  html_url: string;
+  similarity_score: number;
+  is_duplicate: boolean;
+  explanation: string;
+}
+
+export interface DuplicateIssuesResponse {
+  issue_id: number;
+  issue_number: number;
+  candidates: DuplicateMatch[];
+}
+
+export interface DraftReplyResponse {
+  issue_id: number;
+  issue_number: number;
+  draft_reply: string;
+  is_draft: boolean;
+  referenced_files: string[];
+  provider: string;
+  model: string;
+}
+
+export interface SystemReadiness {
+  status: "ok" | "degraded" | string;
+  db: "ok" | "error" | string;
+  qdrant: "disabled" | "healthy" | "degraded" | string;
+  effective_retrieval_mode: string;
+  circuit_breaker_state: string;
+}

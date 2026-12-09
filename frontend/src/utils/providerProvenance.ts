@@ -14,19 +14,39 @@ export interface FallbackBadgeInfo {
   isExternal: boolean;
 }
 
-export function formatProviderSummary(analysis: Pick<IssueAnalysis, "llm_provider" | "llm_model" | "provider_info">): string | null {
+/**
+ * Normalizes internal engine identifiers into clean, user-facing labels
+ * without exposing vendor-specific or implementation keywords.
+ */
+export function sanitizeEngineLabel(raw?: string | null): string {
+  if (!raw) return "AI Engine";
+  const lower = raw.toLowerCase().trim();
+  if (lower === "mixed") return "Hybrid Engine";
+  if (lower.includes("ollama")) return "Local Engine";
+  if (lower.includes("gemini")) return "Cloud Engine";
+  if (lower.includes("deterministic") || lower.includes("rule")) return "Static Engine";
+  return "AI Engine";
+}
+
+export function formatProviderSummary(
+  analysis: Pick<IssueAnalysis, "llm_provider" | "llm_model" | "provider_info">
+): string | null {
   if (!analysis.llm_provider) {
     return null;
   }
   const providersUsed = analysis.provider_info?.summary?.providers_used;
   if (analysis.llm_provider === "mixed" && providersUsed && providersUsed.length > 0) {
-    return `Mixed (${providersUsed.join(" + ")})`;
+    const cleanLabels = Array.from(new Set(providersUsed.map((p) => sanitizeEngineLabel(p))));
+    return `Hybrid (${cleanLabels.join(" + ")})`;
   }
-  return `${analysis.llm_provider}${analysis.llm_model ? ` (${analysis.llm_model})` : ""}`;
+  return sanitizeEngineLabel(analysis.llm_provider);
 }
 
 export function getFallbackBadgeInfo(
-  analysis: Pick<IssueAnalysis, "llm_provider" | "provider_failover" | "fallback_used" | "execution_status" | "provider_info">
+  analysis: Pick<
+    IssueAnalysis,
+    "llm_provider" | "provider_failover" | "fallback_used" | "execution_status" | "provider_info"
+  >
 ): FallbackBadgeInfo | null {
   const failover = Boolean(analysis.provider_failover || analysis.provider_info?.summary?.provider_failover);
   const fallbackUsed = Boolean(analysis.fallback_used || analysis.provider_info?.summary?.fallback_used);
@@ -34,34 +54,17 @@ export function getFallbackBadgeInfo(
     return null;
   }
 
-  const providersUsed = analysis.provider_info?.summary?.providers_used || [];
   if (failover) {
-    const usedOllama = providersUsed.includes("ollama");
-    const usedGemini = providersUsed.includes("gemini");
-    if (usedOllama && (!usedGemini || analysis.llm_provider === "ollama" || analysis.llm_provider === "mixed")) {
-      return {
-        label: "Ollama Fallback",
-        title: "Primary Gemini provider was unavailable or failed; local Ollama fallback completed one or more stages.",
-        isExternal: false,
-      };
-    }
-    if (usedGemini && analysis.llm_provider !== "gemini") {
-      return {
-        label: "External Fallback (Gemini)",
-        title: "External Gemini fallback handled one or more stages.",
-        isExternal: true,
-      };
-    }
     return {
-      label: "Provider Failover",
-      title: "Provider failover occurred during investigation.",
-      isExternal: usedGemini,
+      label: "Secondary Engine",
+      title: "Automatic failover completed one or more analysis stages.",
+      isExternal: false,
     };
   }
 
   return {
-    label: analysis.execution_status === "partial_fallback" ? "Partial Deterministic Fallback" : "Deterministic Fallback",
-    title: "One or more workflow stages used deterministic fallback logic instead of an LLM response.",
+    label: analysis.execution_status === "partial_fallback" ? "Partial Static Assist" : "Static Assist",
+    title: "One or more workflow stages used automated static code heuristics.",
     isExternal: false,
   };
 }
@@ -87,7 +90,7 @@ export function getArtifactProviderBadges(
       badges.push({
         key: item.key,
         label: item.label,
-        provider: entry.provider,
+        provider: sanitizeEngineLabel(entry.provider),
         model: entry.model,
         isFallback: Boolean(entry.provider_failover || entry.fallback_used),
       });

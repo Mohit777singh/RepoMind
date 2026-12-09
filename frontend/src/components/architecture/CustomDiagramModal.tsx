@@ -143,15 +143,15 @@ export const CustomDiagramModal: React.FC<CustomDiagramModalProps> = ({
             </div>
 
             <div className="arch-form-row">
-              <label>Model Provider</label>
+              <label>Reasoning Mode</label>
               <select
                 value={providerMode}
                 onChange={(e) => setProviderMode(e.target.value as any)}
                 className="arch-select"
               >
-                <option value="auto">Auto (Default Router)</option>
-                <option value="gemini">Gemini</option>
-                <option value="ollama">Local Ollama</option>
+                <option value="auto">Auto (Recommended)</option>
+                <option value="gemini">Cloud Engine</option>
+                <option value="ollama">Local Engine</option>
               </select>
             </div>
           </div>

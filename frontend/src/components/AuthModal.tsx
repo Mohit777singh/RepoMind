@@ -31,6 +31,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  React.useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setError(null);
+    }
+  }, [isOpen, initialMode]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -58,7 +65,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="Authentication">
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
@@ -72,17 +79,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 alignItems: "center",
                 gap: "0.4rem",
                 fontSize: "0.75rem",
-                color: "#a5b4fc",
-                backgroundColor: "rgba(99, 102, 241, 0.12)",
-                padding: "3px 8px",
+                color: "#9A5F0D",
+                backgroundColor: "var(--accent-soft)",
+                padding: "4px 10px",
                 borderRadius: "var(--radius-full)",
-                border: "1px solid rgba(99, 102, 241, 0.25)",
+                border: "1px solid rgba(225, 155, 56, 0.35)",
                 marginBottom: "0.75rem",
                 fontWeight: 600,
               }}
             >
               <Shield size={12} />
-              <span>Argon2 & JWT Security</span>
+              <span>Secure JWT Workspace</span>
             </div>
             <h2 style={{ fontSize: "1.375rem", fontWeight: 800, letterSpacing: "-0.025em" }}>
               {mode === "login" ? "Welcome back" : "Create developer account"}
@@ -104,9 +111,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
             gap: "0.25rem",
-            backgroundColor: "rgba(255, 255, 255, 0.04)",
-            padding: "3px",
-            borderRadius: "var(--radius-sm)",
+            backgroundColor: "#FAF6F4",
+            padding: "4px",
+            borderRadius: "var(--radius-full)",
             border: "1px solid var(--border-subtle)",
             marginBottom: "1.25rem",
           }}
@@ -118,13 +125,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setError(null);
             }}
             style={{
-              padding: "0.45rem",
+              padding: "0.5rem",
               fontSize: "0.825rem",
               fontWeight: mode === "login" ? 600 : 500,
               color: mode === "login" ? "#ffffff" : "var(--text-secondary)",
-              backgroundColor: mode === "login" ? "var(--accent-primary)" : "transparent",
-              border: mode === "login" ? "1px solid var(--accent-primary)" : "none",
-              borderRadius: "4px",
+              backgroundColor: mode === "login" ? "var(--dark-pill)" : "transparent",
+              border: "none",
+              borderRadius: "var(--radius-full)",
               cursor: "pointer",
               transition: "all var(--transition-fast)",
             }}
@@ -138,13 +145,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setError(null);
             }}
             style={{
-              padding: "0.45rem",
+              padding: "0.5rem",
               fontSize: "0.825rem",
               fontWeight: mode === "register" ? 600 : 500,
               color: mode === "register" ? "#ffffff" : "var(--text-secondary)",
-              backgroundColor: mode === "register" ? "var(--accent-primary)" : "transparent",
-              border: mode === "register" ? "1px solid var(--accent-primary)" : "none",
-              borderRadius: "4px",
+              backgroundColor: mode === "register" ? "var(--dark-pill)" : "transparent",
+              border: "none",
+              borderRadius: "var(--radius-full)",
               cursor: "pointer",
               transition: "all var(--transition-fast)",
             }}

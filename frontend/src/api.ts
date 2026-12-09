@@ -17,6 +17,8 @@ import {
   ConversationSummary,
   DiagramConversation,
   DiagramType,
+  DraftReplyResponse,
+  DuplicateIssuesResponse,
   GlobalSearchResponse,
   IngestAcceptedResponse,
   IngestionJob,
@@ -29,6 +31,7 @@ import {
   Repository,
   SearchResultCodeChunk,
   SearchResultInvestigation,
+  SystemReadiness,
   User,
 } from "./types";
 
@@ -579,4 +582,16 @@ export async function apiExplainArchitectureChanges(
       to_snapshot_id: toSnapshotId ?? null,
     }),
   });
+}
+
+export async function apiGetIssueDuplicates(issueId: number): Promise<DuplicateIssuesResponse> {
+  return request<DuplicateIssuesResponse>(`/issues/${issueId}/duplicates`);
+}
+
+export async function apiGetIssueDraftReply(issueId: number): Promise<DraftReplyResponse> {
+  return request<DraftReplyResponse>(`/issues/${issueId}/draft-reply`);
+}
+
+export async function apiGetReadiness(): Promise<SystemReadiness> {
+  return request<SystemReadiness>("/health/readiness");
 }

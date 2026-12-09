@@ -32,6 +32,7 @@ class ExtractedClass:
     calls: list[str] = field(default_factory=list)
     referenced_names: list[str] = field(default_factory=list)
     instantiations: list[str] = field(default_factory=list)
+    stereotype: str | None = None
 
 
 @dataclass
@@ -45,6 +46,7 @@ class ExtractedFunction:
     calls: list[str] = field(default_factory=list)
     referenced_names: list[str] = field(default_factory=list)
     instantiations: list[str] = field(default_factory=list)
+    stereotype: str | None = None
     docstring: str | None = None
     owner_class: str | None = None
 
@@ -61,6 +63,7 @@ class ExtractedRoute:
     calls: list[str] = field(default_factory=list)
     referenced_names: list[str] = field(default_factory=list)
     instantiations: list[str] = field(default_factory=list)
+    stereotype: str | None = None
     auth_dependencies: list[str] = field(default_factory=list)
 
 
@@ -140,6 +143,20 @@ _KNOWN_EXTERNAL_INTEGRATIONS = {
     "react": ("ui_framework", "React UI"),
     "express": ("web_framework", "Express HTTP Server"),
     "fastify": ("web_framework", "Fastify HTTP Server"),
+    "org.springframework.web": ("web_framework", "Spring Web MVC"),
+    "org.springframework.boot": ("web_framework", "Spring Boot"),
+    "org.springframework.data.jpa": ("database_orm", "Spring Data JPA"),
+    "jakarta.persistence": ("database_orm", "JPA Persistence"),
+    "javax.persistence": ("database_orm", "JPA Persistence"),
+    "org.springframework.data.mongodb": ("database", "MongoDB Spring Data"),
+    "org.springframework.data.redis": ("cache_queue", "Redis Cache"),
+    "redis.clients": ("cache_queue", "Redis Cache"),
+    "org.springframework.kafka": ("worker_queue", "Apache Kafka"),
+    "org.springframework.amqp": ("worker_queue", "RabbitMQ AMQP"),
+    "org.springframework.security": ("auth_provider", "Spring Security"),
+    "org.springframework.cloud.openfeign": ("http_client", "OpenFeign HTTP Client"),
+    "org.springframework.web.client": ("http_client", "Spring RestTemplate"),
+    "org.springframework.web.reactive.function.client": ("http_client", "Spring WebClient"),
 }
 
 
@@ -806,6 +823,358 @@ def _extract_config_or_manifest(file_path: str, content: str, language: str) -> 
     return res
 
 
+_JAVA_BUILTIN_TYPES = {
+    "String", "Integer", "Long", "Double", "Float", "Boolean", "Byte", "Short", "Character",
+    "Object", "Void", "List", "ArrayList", "LinkedList", "Map", "HashMap", "LinkedHashMap",
+    "Set", "HashSet", "Collection", "Iterable", "Optional", "Stream", "ResponseEntity",
+    "HttpStatus", "HttpHeaders", "Pageable", "Page", "Sort", "BigDecimal", "BigInteger",
+    "Date", "LocalDate", "LocalDateTime", "Instant", "ZonedDateTime", "UUID", "Exception",
+    "RuntimeException", "Throwable", "Override", "SuppressWarnings", "Deprecated",
+    "GeneratedValue", "GenerationType", "FetchType", "CascadeType", "RequestMethod",
+    "Autowired", "Service", "Repository", "Controller", "RestController", "Component",
+    "Configuration", "Bean", "Entity", "Table", "Document", "Column", "Id", "JoinColumn",
+    "ManyToOne", "OneToMany", "OneToOne", "ManyToMany", "RequestMapping", "GetMapping",
+    "PostMapping", "PutMapping", "DeleteMapping", "PatchMapping", "PathVariable",
+    "RequestBody", "RequestParam", "Valid", "Data", "Getter", "Setter", "Builder",
+    "NoArgsConstructor", "AllArgsConstructor", "Slf4j", "RequiredArgsConstructor",
+}
+
+_SPRING_MAPPING_HTTP = {
+    "GetMapping": "GET",
+    "PostMapping": "POST",
+    "PutMapping": "PUT",
+    "DeleteMapping": "DELETE",
+    "PatchMapping": "PATCH",
+}
+
+
+def _extract_spring_path(annotation_line: str) -> str:
+    m_val = re.search(r'(?:value|path)\s*=\s*["\']([^"\']*)["\']', annotation_line)
+    if m_val:
+        return m_val.group(1)
+    m_pos = re.search(r'@\w+Mapping\(\s*["\']([^"\']*)["\']', annotation_line)
+    if m_pos:
+        return m_pos.group(1)
+    return ""
+
+
+def _join_route_paths(base_path: str, sub_path: str) -> str:
+    base = (base_path or "").strip()
+    sub = (sub_path or "").strip()
+    if not base and not sub:
+        return "/"
+    if not base:
+        return sub if sub.startswith("/") else "/" + sub
+    if not sub:
+        return base if base.startswith("/") else "/" + base
+    return ("/" + base.strip("/") + "/" + sub.strip("/")).replace("//", "/")
+
+
+def _extract_java(file_path: str, content: str) -> FileExtractionResult:
+    """Extract classes, interfaces, Spring routes, JPA/Mongo entities, injections, and call links from Java."""
+    lines = content.splitlines()
+    res = FileExtractionResult(
+        file_path=file_path,
+        language="java",
+        line_count=len(lines),
+        extraction_method="java_structural",
+    )
+
+    all_inst: list[str] = []
+    all_auth: list[str] = []
+    seen_ext_pkgs: set[str] = set()
+
+    for idx, line in enumerate(lines, 1):
+        m_imp = re.match(r"^\s*import\s+(?:static\s+)?([A-Za-z0-9_.*]+)\s*;", line)
+        if m_imp:
+            mod = m_imp.group(1)
+            cls_tok = mod.rsplit(".", 1)[-1]
+            names = [] if cls_tok == "*" else [cls_tok]
+            res.imports.append(ExtractedImport(module=mod, names=names, line=idx, is_relative=False, level=0))
+            mod_low = mod.lower()
+            for key, (kind, label) in _KNOWN_EXTERNAL_INTEGRATIONS.items():
+                if (mod_low == key or mod_low.startswith(key + ".")) and key not in seen_ext_pkgs:
+                    seen_ext_pkgs.add(key)
+                    res.external_integrations.append({"name": label, "package": key, "kind": kind, "line": idx})
+
+    for m_new in re.finditer(r"\bnew\s+([A-Z][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\(", content):
+        cls_inst = m_new.group(1)
+        if cls_inst not in _JAVA_BUILTIN_TYPES:
+            all_inst.append(cls_inst)
+
+    if "SpringApplication.run(" in content or "@SpringBootApplication" in content:
+        res.entry_points.append({"name": "SpringApplication.run", "kind": "app_entrypoint", "line": 1})
+    if any(tok in content for tok in ("RestTemplate", "WebClient", "@FeignClient", "HttpClient")):
+        if "http_client" not in seen_ext_pkgs:
+            seen_ext_pkgs.add("http_client")
+            res.external_integrations.append({"name": "HTTP Client / API", "package": "http_client", "kind": "http_client", "line": 1})
+    if "kafkaTemplate.send(" in content or "@KafkaListener" in content:
+        res.background_tasks.append({"target": "KafkaListener", "kind": "kafka_message", "line": 1})
+
+    # Repository / DB operations like `orderRepository.save(...)` or `userRepo.findByEmail(...)`
+    for idx, line in enumerate(lines, 1):
+        for m_db in re.finditer(
+            r"\b([a-zA-Z_][A-Za-z0-9_]*(?:Repo|Repository|Dao|Mapper))\.(save|saveAll|insert|update|delete|deleteById|deleteAll|find\w*|get\w*|count|exists\w*)\s*\(",
+            line,
+        ):
+            var_name = m_db.group(1)
+            method_nm = m_db.group(2)
+            model_guess = re.sub(r"(?:Repository|Repo|Dao|Mapper)$", "", var_name, flags=re.IGNORECASE)
+            if model_guess:
+                op = "writes_to" if method_nm.startswith(("save", "insert", "update", "delete")) else "reads_from"
+                res.db_operations.append({"op": op, "model": model_guess, "via": f"{var_name}.{method_nm}", "line": idx})
+
+    # Parse top-level / nested classes, interfaces, enums, records with annotation lookback
+    pending_anns: list[str] = []
+    idx = 0
+    total = len(lines)
+    while idx < total:
+        line = lines[idx]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+            idx += 1
+            continue
+        if stripped.startswith("@"):
+            pending_anns.append(stripped)
+            idx += 1
+            continue
+
+        m_cls = re.match(
+            r"^\s*(?:public|protected|private)?\s*(?:abstract|final|static)?\s*(class|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*<[^>]+>)?(?:\s+extends\s+([A-Za-z0-9_.,\s<>]+?))?(?:\s+implements\s+([A-Za-z0-9_.,\s<>]+?))?\s*(?:\{|$)",
+            line,
+        )
+        if not m_cls:
+            pending_anns.clear()
+            idx += 1
+            continue
+
+        kind_kw = m_cls.group(1)
+        cls_name = m_cls.group(2)
+        ext_raw = m_cls.group(3) or ""
+        imp_raw = m_cls.group(4) or ""
+        bases: list[str] = []
+        for raw_list in (ext_raw, imp_raw):
+            for part in raw_list.split(","):
+                clean_b = re.sub(r"<.*?>", "", part).strip()
+                if clean_b and clean_b not in _JAVA_BUILTIN_TYPES:
+                    bases.append(clean_b)
+
+        ann_joined = " ".join(pending_anns)
+        is_controller = "@RestController" in ann_joined or "@Controller" in ann_joined
+        is_service = "@Service" in ann_joined
+        is_repo = "@Repository" in ann_joined or any("Repository" in b for b in bases)
+        is_entity = "@Entity" in ann_joined or "@Document" in ann_joined or "@Table" in ann_joined
+        is_config = "@Configuration" in ann_joined
+        is_boot_app = "@SpringBootApplication" in ann_joined
+
+        stereotype = (
+            "Interface"
+            if kind_kw == "interface"
+            else "Entity"
+            if is_entity
+            else "Controller"
+            if is_controller
+            else "Repository"
+            if is_repo
+            else "Service"
+            if is_service
+            else "Config"
+            if is_config
+            else "Application"
+            if is_boot_app
+            else "Enum"
+            if kind_kw == "enum"
+            else None
+        )
+        if is_config:
+            res.config_entities.append({"name": cls_name, "line": idx + 1})
+        if is_boot_app:
+            res.entry_points.append({"name": cls_name, "kind": "app_entrypoint", "line": idx + 1})
+
+        class_base_path = ""
+        for ann in pending_anns:
+            if "@RequestMapping" in ann:
+                class_base_path = _extract_spring_path(ann)
+                break
+        pending_anns.clear()
+
+        # Walk class body with brace depth
+        depth = 0
+        started = False
+        end_idx = idx
+        body_anns: list[str] = []
+        methods: list[dict[str, Any]] = []
+        cls_attrs: list[str] = []
+        cls_refs: list[str] = list(bases)
+        entity_cols: list[dict[str, Any]] = []
+        entity_fks: list[str] = []
+        entity_rels: list[str] = []
+
+        j = idx
+        while j < total:
+            bl = lines[j]
+            bst = bl.strip()
+            depth += bl.count("{") - bl.count("}")
+            if "{" in bl:
+                started = True
+            if j > idx:
+                if bst.startswith("@"):
+                    body_anns.append(bst)
+                elif not bst or bst.startswith("//") or bst.startswith("/*") or bst.startswith("*"):
+                    pass
+                else:
+                    bann_joined = " ".join(body_anns)
+                    # Field / dependency injection / JPA column
+                    m_field = re.match(
+                        r"^\s*(?:private|protected|public)?\s*(?:static\s+)?(?:final\s+)?([A-Za-z_][A-Za-z0-9_<>,.\s]*?)\s+([a-zA-Z_][A-Za-z0-9_]*)\s*(?:=[^;]+)?;",
+                        bl,
+                    )
+                    if m_field and "(" not in bl.split("=", 1)[0]:
+                        ftype_raw = m_field.group(1).strip()
+                        fname = m_field.group(2).strip()
+                        ftype_clean = re.sub(r"<.*?>", "", ftype_raw).strip().split(".")[-1]
+                        cls_attrs.append(f"{fname}: {ftype_raw[:28]}")
+                        for tok in re.findall(r"\b([A-Z][A-Za-z0-9_]*)\b", ftype_raw):
+                            if tok not in _JAVA_BUILTIN_TYPES:
+                                cls_refs.append(tok)
+                        if is_entity:
+                            is_pk = "@Id" in bann_joined
+                            is_fk = "@ManyToOne" in bann_joined or "@OneToOne" in bann_joined or "@JoinColumn" in bann_joined
+                            entity_cols.append({
+                                "name": fname,
+                                "type": ftype_clean,
+                                "primary_key": is_pk,
+                                "foreign_keys": [ftype_clean] if is_fk else [],
+                            })
+                            if is_fk and ftype_clean not in _JAVA_BUILTIN_TYPES:
+                                entity_fks.append(f"{ftype_clean}.id")
+                            if any(r in bann_joined for r in ("@ManyToOne", "@OneToMany", "@OneToOne", "@ManyToMany", "@DBRef")):
+                                for tok in re.findall(r"\b([A-Z][A-Za-z0-9_]*)\b", ftype_raw):
+                                    if tok not in _JAVA_BUILTIN_TYPES:
+                                        entity_rels.append(tok)
+                        body_anns.clear()
+                    else:
+                        # Method or constructor signature (only `;` declarations inside interfaces/abstract methods)
+                        allow_semi = kind_kw == "interface" or "abstract " in bl
+                        end_pat = r"(?:\{|;)" if allow_semi else r"\{"
+                        m_meth = re.match(
+                            rf"^\s*(?:(?:public|protected|private|static|final|abstract|synchronized|default)\s+)*([A-Za-z_][A-Za-z0-9_<>\[\],\s.?]*?)?\s*\b([a-zA-Z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:throws\s+[^{{;]+)?{end_pat}",
+                            bl,
+                        )
+                        ret_check = (m_meth.group(1) or "").strip() if m_meth else ""
+                        invalid_ret = any(tok in ret_check for tok in ("return", "=", ".", "new "))
+                        if m_meth and not invalid_ret and m_meth.group(2) not in ("if", "for", "while", "switch", "catch", "return", "new"):
+                            ret_raw = (m_meth.group(1) or "").strip()
+                            mname = m_meth.group(2)
+                            params_raw = re.sub(r"@\w+(?:\([^)]*\))?\s*", "", m_meth.group(3)).strip()
+                            ret_short = re.sub(r"\s+", "", ret_raw)[:28] if ret_raw else ""
+                            sig_txt = f"{mname}({params_raw[:36]})" + (f" -> {ret_short}" if ret_short else "")
+                            methods.append({
+                                "name": mname,
+                                "signature": sig_txt,
+                                "return_type": ret_short,
+                                "start_line": j + 1,
+                                "end_line": j + 1,
+                            })
+                            for tok in re.findall(r"\b([A-Z][A-Za-z0-9_]*)\b", f"{ret_raw} {params_raw}"):
+                                if tok not in _JAVA_BUILTIN_TYPES:
+                                    cls_refs.append(tok)
+
+                            # Spring Security / Auth annotations
+                            if "@PreAuthorize" in bann_joined or "@Secured" in bann_joined:
+                                all_auth.append("PreAuthorize")
+
+                            # Scheduled / Async / Kafka background tasks
+                            if "@Scheduled" in bann_joined or "@Async" in bann_joined or "@KafkaListener" in bann_joined:
+                                res.background_tasks.append({"target": f"{cls_name}.{mname}", "kind": "spring_async", "line": j + 1})
+
+                            # Spring MVC / REST route annotations
+                            route_http: str | None = None
+                            route_subpath = ""
+                            for ann in body_anns:
+                                for map_ann, http_verb in _SPRING_MAPPING_HTTP.items():
+                                    if f"@{map_ann}" in ann:
+                                        route_http = http_verb
+                                        route_subpath = _extract_spring_path(ann)
+                                        break
+                                if route_http:
+                                    break
+                                if "@RequestMapping" in ann:
+                                    route_subpath = _extract_spring_path(ann)
+                                    m_rm = re.search(r"RequestMethod\.(GET|POST|PUT|DELETE|PATCH)", ann)
+                                    route_http = m_rm.group(1) if m_rm else "GET"
+                                    break
+
+                            if route_http:
+                                full_path = _join_route_paths(class_base_path, route_subpath)
+                                res.routes.append(
+                                    ExtractedRoute(
+                                        method=route_http,
+                                        path=full_path,
+                                        handler_name=mname,
+                                        start_line=j + 1,
+                                        end_line=j + 1,
+                                        router_var=cls_name,
+                                        response_model=ret_short or None,
+                                        referenced_names=list(dict.fromkeys(cls_refs))[:25],
+                                        instantiations=all_inst[:20],
+                                        auth_dependencies=["PreAuthorize"] if "@PreAuthorize" in bann_joined else [],
+                                    )
+                                )
+                            body_anns.clear()
+                        elif not bst.startswith("@"):
+                            body_anns.clear()
+
+            end_idx = j
+            if started and depth <= 0:
+                break
+            j += 1
+
+        # Extract table/collection name for JPA/Mongo entities
+        table_name = cls_name.lower()
+        m_tbl = re.search(r'@Table\([^)]*name\s*=\s*["\']([^"\']+)["\']', ann_joined)
+        m_doc = re.search(r'@Document\([^)]*collection\s*=\s*["\']([^"\']+)["\']', ann_joined)
+        if m_tbl:
+            table_name = m_tbl.group(1)
+        elif m_doc:
+            table_name = m_doc.group(1)
+
+        if is_entity:
+            res.db_entities.append({
+                "name": cls_name,
+                "table_name": table_name,
+                "start_line": idx + 1,
+                "end_line": end_idx + 1,
+                "columns": entity_cols[:20],
+                "foreign_keys": list(dict.fromkeys(entity_fks)),
+                "relationships": list(dict.fromkeys(entity_rels)),
+            })
+
+        res.classes.append(
+            ExtractedClass(
+                name=cls_name,
+                bases=bases,
+                start_line=idx + 1,
+                end_line=end_idx + 1,
+                methods=methods[:25],
+                attributes=cls_attrs[:20],
+                is_db_model=is_entity,
+                table_name=table_name if is_entity else None,
+                columns=entity_cols[:20] if is_entity else [],
+                foreign_keys=list(dict.fromkeys(entity_fks)) if is_entity else [],
+                relationships=list(dict.fromkeys(entity_rels)) if is_entity else [],
+                referenced_names=list(dict.fromkeys(cls_refs))[:35],
+                instantiations=all_inst[:25],
+                stereotype=stereotype,
+            )
+        )
+        idx = end_idx + 1
+
+    res.auth_dependencies = list(dict.fromkeys(all_auth))[:20]
+    res.instantiations = list(dict.fromkeys(all_inst))[:35]
+    return res
+
+
 def _extract_generic_code(file_path: str, content: str, language: str) -> FileExtractionResult:
     lines = content.splitlines()
     res = FileExtractionResult(
@@ -833,6 +1202,8 @@ def extract_file_architecture(file_path: str, content: str) -> FileExtractionRes
         return _extract_python(file_path, content)
     if language in ("typescript", "javascript"):
         return _extract_ts_js(file_path, content, language)
+    if language == "java":
+        return _extract_java(file_path, content)
     if language in ("sql", "prisma"):
         return _extract_sql_or_prisma(file_path, content, language)
     if language in ("json", "yaml", "requirements", "dockerfile", "toml"):

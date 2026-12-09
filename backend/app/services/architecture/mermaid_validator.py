@@ -37,16 +37,15 @@ class MermaidValidationResult:
     repair_attempts: int = 0
 
 
-def sanitize_mermaid_label(text: str, max_len: int = 64) -> str:
+def sanitize_mermaid_label(text: str, max_len: int = 64, preserve_newlines: bool = False) -> str:
     """Safely normalize any code identifier or description into a Mermaid-safe label."""
     if not text:
         return "Component"
     cleaned = str(text)
     for pat in _DANGEROUS_PATTERNS:
         cleaned = pat.sub("", cleaned)
-    # Remove HTML tags and control characters
+    # Remove HTML tags
     cleaned = re.sub(r"<[^>]+>", "", cleaned)
-    cleaned = re.sub(r"[\r\n\t]+", " ", cleaned)
     # Neutralize Mermaid structural characters inside labels
     cleaned = (
         cleaned.replace('"', "'")
@@ -57,6 +56,15 @@ def sanitize_mermaid_label(text: str, max_len: int = 64) -> str:
         .replace("}", ")")
         .replace(";", ",")
     )
+    if preserve_newlines:
+        raw_lines = [re.sub(r"\s{2,}", " ", ln.replace("\t", " ")).strip() for ln in cleaned.replace("\r\n", "\n").split("\n")]
+        kept = [ln for ln in raw_lines if ln]
+        joined = "\\n".join(kept)
+        if len(joined) > max_len:
+            joined = joined[: max_len - 3].rstrip("\\n ") + "..."
+        return joined or "Component"
+
+    cleaned = re.sub(r"[\r\n\t]+", " ", cleaned)
     cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
     if len(cleaned) > max_len:
         cleaned = cleaned[: max_len - 3].rstrip() + "..."

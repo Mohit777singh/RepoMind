@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import {
   apiDeleteRepository,
-  apiGetJobStatus,
   apiGetIssueDetails,
+  apiGetJobStatus,
   apiGetMe,
   apiGetRepository,
   apiListRepositories,
@@ -11,17 +12,17 @@ import {
   getAuthToken,
   getStoredUser,
 } from "./api";
+import { AIIntelligenceHub } from "./components/AIIntelligenceHub";
 import { AddRepositoryModal } from "./components/AddRepositoryModal";
-import { ArchitectureWorkspace } from "./components/architecture/ArchitectureWorkspace";
-import { ChatExplorer } from "./components/ChatExplorer";
 import { AuthModal } from "./components/AuthModal";
 import { CommandPalette } from "./components/CommandPalette";
+import { OverviewDashboard } from "./components/dashboard/OverviewDashboard";
 import { IssueDetailModal } from "./components/IssueDetailModal";
 import { IssueExplorer } from "./components/IssueExplorer";
-import { Navbar } from "./components/Navbar";
+import { AppView, Navbar, NotificationEntry } from "./components/Navbar";
 import { RepositoryList } from "./components/RepositoryList";
-import { Sidebar } from "./components/Sidebar";
 import {
+  IngestionJob,
   Issue,
   Repository,
   SearchResultInvestigation,
@@ -30,17 +31,16 @@ import {
   SearchResultRepository,
   User,
 } from "./types";
-import { AlertCircle, CheckCircle2, X } from "lucide-react";
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(getStoredUser());
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [addRepoModalOpen, setAddRepoModalOpen] = useState(false);
+  const [prefillRepoInput, setPrefillRepoInput] = useState<string>("");
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [currentView, setCurrentView] = useState<"repositories" | "issues" | "pulls" | "chat" | "architecture">("repositories");
+  const [currentView, setCurrentView] = useState<AppView>("overview");
+  const [aiSubTab, setAiSubTab] = useState<"chat" | "architecture" | "search">("chat");
   const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
 
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -48,13 +48,26 @@ export const App: React.FC = () => {
   const [selectedRepo, setSelectedRepo] = useState<Repository | null>(null);
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
 
+  const [syncingRepoId, setSyncingRepoId] = useState<number | null>(null);
+  const [activeSyncJob, setActiveSyncJob] = useState<IngestionJob | null>(null);
+
   const [notification, setNotification] = useState<{
     type: "success" | "error";
     message: string;
   } | null>(null);
+  const [notificationHistory, setNotificationHistory] = useState<NotificationEntry[]>([]);
 
   const showNotification = (type: "success" | "error", message: string) => {
     setNotification({ type, message });
+    setNotificationHistory((prev) => [
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type,
+        message,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      },
+      ...prev.slice(0, 14),
+    ]);
     setTimeout(() => {
       setNotification((curr) => (curr?.message === message ? null : curr));
     }, 4500);
@@ -75,7 +88,6 @@ export const App: React.FC = () => {
           setUser(null);
         });
     } else {
-      // Auto open login dialog for immediate testing
       setAuthModalOpen(true);
     }
 
@@ -126,8 +138,8 @@ export const App: React.FC = () => {
       const data = await apiListRepositories();
       setRepositories(data);
       setSelectedRepo((curr) => {
-        if (!curr) return null;
-        return data.find((r) => r.id === curr.id) || curr;
+        if (!curr) return data.length > 0 ? data[0] : null;
+        return data.find((r) => r.id === curr.id) || (data.length > 0 ? data[0] : null);
       });
     } catch (err: any) {
       console.warn("Failed to load repositories:", err);
@@ -147,10 +159,12 @@ export const App: React.FC = () => {
     setUser(null);
     setSelectedRepo(null);
     setRepositories([]);
+    setCurrentView("overview");
     showNotification("success", "You have been logged out.");
   };
 
   const handleSyncRepo = async (repo: Repository) => {
+    setSyncingRepoId(repo.id);
     try {
       const accepted = await apiSyncRepository(repo.id);
       showNotification(
@@ -158,9 +172,11 @@ export const App: React.FC = () => {
         `Sync job started for ${repo.full_name}. Background ingestion active...`
       );
       let job = await apiGetJobStatus(accepted.job_id);
+      setActiveSyncJob(job);
       while (job.status === "pending" || job.status === "running") {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         job = await apiGetJobStatus(accepted.job_id);
+        setActiveSyncJob(job);
       }
       if (job.status !== "completed") {
         throw new Error(job.error_message || `Sync for ${repo.full_name} did not complete.`);
@@ -170,10 +186,13 @@ export const App: React.FC = () => {
         apiGetRepository(repo.id),
         loadRepositories(),
       ]);
-      setSelectedRepo((current) => current?.id === repo.id ? latestRepo : current);
+      setSelectedRepo((current) => (current?.id === repo.id ? latestRepo : current));
       showNotification("success", `Sync completed for ${repo.full_name}.`);
     } catch (err: any) {
       showNotification("error", err.message || "Repository sync failed.");
+    } finally {
+      setSyncingRepoId(null);
+      setActiveSyncJob(null);
     }
   };
 
@@ -190,13 +209,21 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleQuickIngest = (_repoUrlOrName: string) => {
+  const handleOpenAddRepo = (prefill?: string) => {
     if (!user) {
       setAuthMode("login");
       setAuthModalOpen(true);
-    } else {
-      setAddRepoModalOpen(true);
+      return;
     }
+    setPrefillRepoInput(prefill || "");
+    setAddRepoModalOpen(true);
+  };
+
+  const handleNavigate = (view: AppView) => {
+    if ((view === "issues" || view === "pulls") && !selectedRepo && repositories.length > 0) {
+      setSelectedRepo(repositories[0]);
+    }
+    setCurrentView(view);
   };
 
   const handleSelectSearchResultRepo = async (repoResult: SearchResultRepository) => {
@@ -277,45 +304,19 @@ export const App: React.FC = () => {
     setSearchPaletteOpen(false);
   };
 
-  return (
-    <div className="app-layout">
-      {/* Collapsible Developer Workspace Sidebar */}
-      <Sidebar
-        isOpen={sidebarOpen}
-        onToggle={() => setSidebarOpen((prev) => !prev)}
-        isMobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-        currentView={currentView}
-        onNavigate={(view) => {
-          setCurrentView(view);
-          if (view === "repositories") {
-            setSelectedRepo(null);
-          }
-        }}
-        selectedRepo={selectedRepo}
-        onSelectRepo={(repo) => {
-          setSelectedRepo(repo);
-          if (repo) {
-            if (currentView === "repositories") {
-              setCurrentView("issues");
-            }
-          } else {
-            setCurrentView("repositories");
-          }
-        }}
-        repositories={repositories}
-        user={user}
-        onLogout={handleLogout}
-        onOpenAuth={(mode) => {
-          setAuthMode(mode);
-          setAuthModalOpen(true);
-        }}
-      />
+  const activeWorkspaceRepo = selectedRepo || repositories[0] || null;
 
-      <div className="app-main-pane">
+  return (
+    <div className="lisso-outer-canvas">
+      <div className="lisso-workspace-shell">
         <Navbar
           user={user}
-          activeRepo={selectedRepo}
+          currentView={currentView}
+          repositoriesCount={repositories.length}
+          activeRepo={activeWorkspaceRepo}
+          activeSyncJob={activeSyncJob}
+          notifications={notificationHistory}
+          onNavigate={handleNavigate}
           onOpenAuth={(mode) => {
             setAuthMode(mode);
             setAuthModalOpen(true);
@@ -329,14 +330,10 @@ export const App: React.FC = () => {
               setSearchPaletteOpen(true);
             }
           }}
-          onGoHome={() => {
-            setSelectedRepo(null);
-            setCurrentView("repositories");
-          }}
-          onToggleMobileSidebar={() => setMobileSidebarOpen(true)}
+          onClearNotifications={() => setNotificationHistory([])}
         />
 
-        <main className="main-content">
+        <main className="main-content" key={currentView}>
           {/* Global Floating Toast Notification */}
           {notification && (
             <div
@@ -346,7 +343,7 @@ export const App: React.FC = () => {
                 right: "1.5rem",
                 zIndex: 100,
                 maxWidth: "420px",
-                boxShadow: "var(--shadow-lg), 0 0 24px rgba(0, 0, 0, 0.6)",
+                boxShadow: "var(--shadow-lg)",
                 animation: "fadeIn 0.2s ease-out",
               }}
             >
@@ -359,8 +356,8 @@ export const App: React.FC = () => {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  padding: "0.75rem 1rem",
-                  borderRadius: "var(--radius-sm)",
+                  padding: "0.85rem 1.15rem",
+                  borderRadius: "var(--radius-md)",
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
@@ -369,11 +366,12 @@ export const App: React.FC = () => {
                   ) : (
                     <AlertCircle size={18} style={{ flexShrink: 0 }} />
                   )}
-                  <span style={{ fontSize: "0.85rem", fontWeight: 500 }}>
+                  <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>
                     {notification.message}
                   </span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setNotification(null)}
                   style={{
                     background: "none",
@@ -384,8 +382,9 @@ export const App: React.FC = () => {
                     marginLeft: "0.75rem",
                     display: "flex",
                     alignItems: "center",
-                    opacity: 0.8,
+                    opacity: 0.75,
                   }}
+                  aria-label="Dismiss notification"
                 >
                   <X size={14} />
                 </button>
@@ -393,34 +392,55 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* View Switcher: Chat Explorer, Architecture Workspace, Issue Explorer, or Repository List */}
-          {currentView === "chat" ? (
-            <ChatExplorer
+          {currentView === "overview" ? (
+            <OverviewDashboard
               user={user}
               repositories={repositories}
-              selectedRepo={selectedRepo}
+              selectedRepo={activeWorkspaceRepo}
+              activeSyncJob={activeSyncJob}
+              syncingRepoId={syncingRepoId}
+              onSelectRepo={(repo) => setSelectedRepo(repo)}
+              onOpenAddRepo={() => handleOpenAddRepo()}
+              onOpenAuth={() => {
+                setAuthMode("login");
+                setAuthModalOpen(true);
+              }}
+              onSyncRepo={handleSyncRepo}
+              onNavigateView={(view, nextAiTab) => {
+                if (nextAiTab) setAiSubTab(nextAiTab);
+                handleNavigate(view);
+              }}
+              onOpenSearch={() => {
+                if (!user) {
+                  setAuthMode("login");
+                  setAuthModalOpen(true);
+                } else {
+                  setSearchPaletteOpen(true);
+                }
+              }}
+              onSelectIssue={(issue) => setSelectedIssue(issue)}
+              onRefreshRepositories={loadRepositories}
+            />
+          ) : currentView === "ai" ? (
+            <AIIntelligenceHub
+              user={user}
+              repositories={repositories}
+              selectedRepo={activeWorkspaceRepo}
+              initialSubTab={aiSubTab}
               onSelectRepo={(repo) => setSelectedRepo(repo)}
               onOpenAuth={(mode) => {
                 setAuthMode(mode);
                 setAuthModalOpen(true);
               }}
             />
-          ) : currentView === "architecture" ? (
-            <ArchitectureWorkspace
-              repositories={repositories}
-              selectedRepo={selectedRepo}
-              onSelectRepo={(repo) => setSelectedRepo(repo)}
-            />
-          ) : selectedRepo ? (
+          ) : (currentView === "issues" || currentView === "pulls") && activeWorkspaceRepo ? (
             <IssueExplorer
-              repository={selectedRepo}
-              onBack={() => {
-                setSelectedRepo(null);
-                setCurrentView("repositories");
-                loadRepositories();
-              }}
+              repository={activeWorkspaceRepo}
+              repositories={repositories}
+              onSelectRepository={(repo) => setSelectedRepo(repo)}
+              onBack={() => setCurrentView("repositories")}
               onSelectIssue={(issue) => setSelectedIssue(issue)}
-              onSyncRepo={() => handleSyncRepo(selectedRepo)}
+              onSyncRepo={() => handleSyncRepo(activeWorkspaceRepo)}
               initialTab={currentView === "pulls" ? "pulls" : "issues"}
               onTabChange={(tab) => setCurrentView(tab)}
             />
@@ -434,15 +454,8 @@ export const App: React.FC = () => {
               }}
               onDeleteRepo={handleDeleteRepo}
               onSyncRepo={handleSyncRepo}
-              onOpenAddRepo={() => {
-                if (!user) {
-                  setAuthMode("login");
-                  setAuthModalOpen(true);
-                } else {
-                  setAddRepoModalOpen(true);
-                }
-              }}
-              onQuickIngest={handleQuickIngest}
+              onOpenAddRepo={() => handleOpenAddRepo()}
+              onQuickIngest={(repoStr) => handleOpenAddRepo(repoStr)}
             />
           )}
         </main>
@@ -458,7 +471,11 @@ export const App: React.FC = () => {
 
       <AddRepositoryModal
         isOpen={addRepoModalOpen}
-        onClose={() => setAddRepoModalOpen(false)}
+        initialInput={prefillRepoInput}
+        onClose={() => {
+          setAddRepoModalOpen(false);
+          setPrefillRepoInput("");
+        }}
         onSuccess={() => {
           showNotification("success", "Repository successfully ingested!");
           loadRepositories();
@@ -468,9 +485,9 @@ export const App: React.FC = () => {
       <IssueDetailModal
         issue={selectedIssue}
         onClose={() => setSelectedIssue(null)}
+        onSelectIssue={(iss) => setSelectedIssue(iss)}
       />
 
-      {/* Global Search & Command Palette Modal */}
       <CommandPalette
         isOpen={searchPaletteOpen}
         onClose={() => setSearchPaletteOpen(false)}
@@ -479,7 +496,7 @@ export const App: React.FC = () => {
         onSelectPullRequest={handleSelectSearchResultPR}
         onSelectInvestigation={handleSelectInvestigation}
         repositories={repositories}
-        activeRepo={selectedRepo}
+        activeRepo={activeWorkspaceRepo}
       />
     </div>
   );
